@@ -1,0 +1,1 @@
+<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android" android:sessionService="dev.app.circlesearch.AssistSessionService" android:recognitionService="dev.app.circlesearch.AssistRecognizer" android:supportsAssist="true" />
