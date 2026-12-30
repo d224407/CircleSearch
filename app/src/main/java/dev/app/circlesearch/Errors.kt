@@ -6,8 +6,6 @@ import java.net.UnknownHostException
 
 class LensException(val code: Int) : Exception("Lens returned $code")
 
-class Failure(val message: String, val action: String = "Retry", val retry: () -> Unit)
-
 fun httpMessage(code: Int) = if (code == 429) "Too many requests" else "Server error $code"
 
 fun errorMessage(error: Throwable) = when (error) {

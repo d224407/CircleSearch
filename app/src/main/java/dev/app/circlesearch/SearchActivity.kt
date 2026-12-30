@@ -20,11 +20,17 @@ import android.widget.Toast
 import dev.app.circlesearch.data.DefaultLensRepository
 import dev.app.circlesearch.data.DefaultSettingsRepository
 import dev.app.circlesearch.data.LensRepository
+import dev.app.circlesearch.ui.search.Failure
+import dev.app.circlesearch.ui.search.Retry
+import dev.app.circlesearch.ui.search.SearchUiState
+import dev.app.circlesearch.ui.search.SearchViewModel
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -108,26 +114,14 @@ class SearchActivity : ComponentActivity() {
     private val actions = mutableStateListOf<Pair<String, () -> Unit>>()
     private var lensUrl: String? = null
     private var session = 0
-    private var loading by mutableStateOf(false)
-    private var webShown by mutableStateOf(false)
-    private var expand by mutableIntStateOf(0)
-    private var canTranslate by mutableStateOf(false)
-    private var translateLabel by mutableStateOf("Translate screen")
-    private var translating by mutableStateOf(false)
     private var screenUrl: String? = null
-    private var failure by mutableStateOf<Failure?>(null)
-    private var results by mutableStateOf<List<Hit>?>(null)
-    private var tab by mutableStateOf<String?>(null)
-    private var lensPage by mutableStateOf(false)
-    private var pageUrl by mutableStateOf<String?>(null)
-    private var browsing by mutableStateOf(false)
-    private var parsing by mutableStateOf(false)
-    private var translation by mutableStateOf<String?>(null)
+    private var lastCrop: Bitmap? = null
+    private val viewModel by viewModels<SearchViewModel>()
+    private val ui get() = viewModel.uiState.value
     private var awaiting = false
     private var verifying = false
     private var readJob: Job? = null
     private val activityScope = MainScope()
-    private var thumbnail by mutableStateOf<ImageBitmap?>(null)
 
     override fun onCreate(state: Bundle?) {
         // Light status icons over the dimmed screenshot
@@ -146,6 +140,7 @@ class SearchActivity : ComponentActivity() {
 
     @Composable
     private fun SearchScreen(screen: Bitmap) {
+        val ui by viewModel.uiState.collectAsStateWithLifecycle()
         val colors = MaterialTheme.colorScheme
         val view = remember {
             SelectView(
@@ -156,7 +151,7 @@ class SearchActivity : ComponentActivity() {
                 select = it
                 detect(screen, it)
                 if (settings.settings.value.lens) lensDetect(screen, it)
-                if (settings.settings.value.lensTranslate) canTranslate = true
+                if (settings.settings.value.lensTranslate) viewModel.translationAvailable(true)
             }
         }
         val sheet = rememberBottomSheetState(
@@ -164,21 +159,21 @@ class SearchActivity : ComponentActivity() {
             enabledValues = setOf(SheetValue.PartiallyExpanded, SheetValue.Expanded)
         )
         val scope = rememberCoroutineScope()
-        LaunchedEffect(expand) { if (expand > 0) sheet.expand() }
-        if (BuildConfig.DEBUG) LaunchedEffect(sheet.currentValue, webShown, browsing, parsing, loading, results, failure) {
+        LaunchedEffect(ui.expand) { if (ui.expand > 0) sheet.expand() }
+        if (BuildConfig.DEBUG) LaunchedEffect(sheet.currentValue, ui) {
             debugLog(
-                "UI sheet=${sheet.currentValue} web=$webShown browsing=$browsing parsing=$parsing " +
-                    "loading=$loading results=${results?.size} failure=${failure?.message}"
+                "UI sheet=${sheet.currentValue} web=${ui.webShown} browsing=${ui.browsing} parsing=${ui.parsing} " +
+                    "loading=${ui.loading} results=${ui.results?.size} failure=${ui.failure?.message}"
             )
         }
         BackHandler(sheet.currentValue == SheetValue.Expanded) {
-            val url = pageUrl
-            if (browsing && tab != AI_MODE && url != null) load(url) else scope.launch { sheet.partialExpand() }
+            val url = ui.pageUrl
+            if (ui.browsing && ui.tab != AI_MODE && url != null) load(url) else scope.launch { sheet.partialExpand() }
         }
         var header by remember { mutableIntStateOf(0) }
         val time by Launch.time()
         // The floating bar stays until there is something to show in the sheet
-        val idle = !webShown && !loading && actions.isEmpty() && failure == null
+        val idle = !ui.webShown && !ui.loading && actions.isEmpty() && ui.failure == null
         val density = LocalDensity.current
         val bottom = WindowInsets.ime.union(WindowInsets.navigationBars).getBottom(density)
         BottomSheetScaffold(
@@ -194,18 +189,18 @@ class SearchActivity : ComponentActivity() {
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     BottomSheetDefaults.DragHandle()
-                    if (!idle) SearchField(screen, Modifier.fillMaxWidth())
-                    if (pageUrl != null) Tabs()
+                    if (!idle) SearchField(screen, ui.thumbnail, Modifier.fillMaxWidth())
+                    if (ui.pageUrl != null) Tabs(ui)
                     if (actions.isNotEmpty()) Actions()
-                    translation?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
-                    failure?.let { ErrorRow(it) }
-                    if (loading || parsing) ContainedLoadingIndicator()
+                    ui.translation?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
+                    ui.failure?.let { ErrorRow(it) }
+                    if (ui.loading || ui.parsing) ContainedLoadingIndicator()
                 }
                 // The WebView stays attached as the engine; the grid covers it
-                if (webShown) Box(Modifier.fillMaxWidth().fillMaxHeight(0.65f).clipToBounds()) {
+                if (ui.webShown) Box(Modifier.fillMaxWidth().fillMaxHeight(0.65f).clipToBounds()) {
                     AndroidView({ web }, Modifier.fillMaxSize())
-                    if (!browsing) Surface(Modifier.fillMaxSize(), color = colors.surfaceContainerLow) {
-                        results?.let { list ->
+                    if (!ui.browsing) Surface(Modifier.fillMaxSize(), color = colors.surfaceContainerLow) {
+                        ui.results?.let { list ->
                             ResultList(list, Modifier.fillMaxSize()) { this@SearchActivity.view(it) }
                         }
                     }
@@ -216,15 +211,15 @@ class SearchActivity : ComponentActivity() {
             Box(Modifier.fillMaxSize()) {
                 AndroidView({ view }, Modifier.fillMaxSize(), update = { it.time = time })
                 if (Launch.barVisible(time)) {
-                    TopBar(screen)
-                    if (idle) FloatingBar(screen, time, bottom)
+                    TopBar(screen, ui)
+                    if (idle) FloatingBar(screen, ui, time, bottom)
                 }
             }
         }
     }
 
     @Composable
-    private fun BoxScope.FloatingBar(screen: Bitmap, time: Float, bottom: Int) {
+    private fun BoxScope.FloatingBar(screen: Bitmap, state: SearchUiState, time: Float, bottom: Int) {
         val density = LocalDensity.current
         var width by remember { mutableIntStateOf(resources.displayMetrics.widthPixels) }
         val unit = width / 216f
@@ -241,23 +236,23 @@ class SearchActivity : ComponentActivity() {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                SearchField(screen, Modifier.weight(1f))
+                SearchField(screen, state.thumbnail, Modifier.weight(1f))
                 FilledTonalIconButton(onClick = { searchSong() }, shapes = IconButtonDefaults.shapes()) {
                     Icon(painterResource(R.drawable.ic_music), "Search song")
                 }
                 FilledTonalIconButton(
                     onClick = { translateScreen(screen) }, shapes = IconButtonDefaults.shapes(),
-                    enabled = canTranslate && !translating
+                    enabled = state.canTranslate && !state.translating
                 ) {
-                    if (translating) LoadingIndicator()
-                    else Icon(painterResource(R.drawable.ic_translate), translateLabel)
+                    if (state.translating) LoadingIndicator()
+                    else Icon(painterResource(R.drawable.ic_translate), state.translateLabel)
                 }
             }
         }
     }
 
     @Composable
-    private fun BoxScope.TopBar(screen: Bitmap) {
+    private fun BoxScope.TopBar(screen: Bitmap, state: SearchUiState) {
         var menu by remember { mutableStateOf(false) }
         fun pick(action: () -> Unit) {
             menu = false
@@ -282,7 +277,7 @@ class SearchActivity : ComponentActivity() {
                 }
                 DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem(
-                        text = { Text(translateLabel) }, enabled = canTranslate && !translating,
+                        text = { Text(state.translateLabel) }, enabled = state.canTranslate && !state.translating,
                         onClick = { pick { translateScreen(screen) } }
                     )
                     DropdownMenuItem(text = { Text("Search song") }, onClick = { pick { searchSong() } })
@@ -294,7 +289,7 @@ class SearchActivity : ComponentActivity() {
                     })
                     if (BuildConfig.DEBUG) {
                         DropdownMenuItem(
-                            text = { Text("Save page") }, enabled = pageUrl != null && !parsing,
+                            text = { Text("Save page") }, enabled = state.pageUrl != null && !state.parsing,
                             onClick = { pick { savePage() } }
                         )
                         DropdownMenuItem(text = { Text("Save log") }, onClick = { pick { saveLog() } })
@@ -305,7 +300,7 @@ class SearchActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun SearchField(screen: Bitmap, modifier: Modifier) = TextField(
+    private fun SearchField(screen: Bitmap, thumbnail: ImageBitmap?, modifier: Modifier) = TextField(
         state = input,
         modifier = modifier,
         placeholder = { Text(if (thumbnail == null) "Search" else "Add to your search", maxLines = 1) },
@@ -341,11 +336,11 @@ class SearchActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun Tabs() = Row(
+    private fun Tabs(state: SearchUiState) = Row(
         Modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
     ) {
-        val tabs = if (lensPage) listOf("All" to "udm=26", "Visual" to "udm=44", "Exact" to "udm=48", "AI Mode" to AI_MODE)
+        val tabs = if (state.lensPage) listOf("All" to "udm=26", "Visual" to "udm=44", "Exact" to "udm=48", "AI Mode" to AI_MODE)
         else listOf(
             "All" to null, "AI Mode" to AI_MODE, "Images" to "udm=2", "Shopping" to "udm=28", "Videos" to "udm=7",
             "News" to "tbm=nws", "Short videos" to "udm=short_vids", "Forums" to "udm=forums",
@@ -353,7 +348,7 @@ class SearchActivity : ComponentActivity() {
         )
         tabs.forEachIndexed { index, (label, udm) ->
             ToggleButton(
-                checked = tab == udm,
+                checked = state.tab == udm,
                 onCheckedChange = { openTab(udm) },
                 shapes = if (index == 0) ButtonGroupDefaults.connectedLeadingButtonShapes()
                 else if (index == tabs.lastIndex && !BuildConfig.DEBUG) ButtonGroupDefaults.connectedTrailingButtonShapes()
@@ -361,7 +356,7 @@ class SearchActivity : ComponentActivity() {
             ) { Text(label) }
         }
         if (BuildConfig.DEBUG) ToggleButton(
-            checked = browsing && tab != AI_MODE,
+            checked = state.browsing && state.tab != AI_MODE,
             onCheckedChange = { toggleWeb() },
             shapes = ButtonGroupDefaults.connectedTrailingButtonShapes()
         ) { Text("Web page") }
@@ -373,7 +368,20 @@ class SearchActivity : ComponentActivity() {
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(error.message, color = MaterialTheme.colorScheme.error)
-        TextButton(onClick = { failure = null; error.retry() }, shapes = ButtonDefaults.shapes()) { Text(error.action) }
+        TextButton(onClick = { retry(error.retry) }, shapes = ButtonDefaults.shapes()) { Text(error.retry.label) }
+    }
+
+    private fun retry(action: Retry) {
+        viewModel.clearFailure()
+        when (action) {
+            Retry.RESULTS -> ui.pageUrl?.let { load(it) }
+            Retry.PAGE -> web.reload()
+            Retry.IMAGE -> lastCrop?.let { searchImage(it, session) }
+            Retry.VERIFY -> {
+                ui.pageUrl?.let { browse(it) }
+                verifying = true
+            }
+        }
     }
 
     private fun createWeb() = WebView(this).apply {
@@ -385,7 +393,7 @@ class SearchActivity : ComponentActivity() {
         webViewClient = object : WebViewClient() {
             // Block intent: and other non-web schemes
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                if (request.isForMainFrame) failure = null
+                if (request.isForMainFrame) viewModel.clearFailure()
                 return request.url.scheme !in listOf("http", "https")
             }
 
@@ -413,15 +421,11 @@ class SearchActivity : ComponentActivity() {
                 } else if (awaiting && path.startsWith("/sorry")) {
                     awaiting = false
                     readJob?.cancel()
-                    parsing = false
-                    failure = Failure("Too many requests", "Verify") {
-                        pageUrl?.let { browse(it) }
-                        verifying = true
-                    }
+                    viewModel.pageFailed(Failure("Too many requests", Retry.VERIFY))
                 } else if (verifying && Uri.parse(url).path == "/search") {
                     // The captcha is solved, so go back to the parsed grid
                     verifying = false
-                    pageUrl?.let { load(it) }
+                    ui.pageUrl?.let { load(it) }
                 }
             }
 
@@ -432,10 +436,8 @@ class SearchActivity : ComponentActivity() {
                     val retry = awaiting
                     awaiting = false
                     readJob?.cancel()
-                    parsing = false
-                    failure = Failure("Page failed to load") {
-                        if (retry) pageUrl?.let { load(it) } else view.reload()
-                    }
+                    val action = if (retry) Retry.RESULTS else Retry.PAGE
+                    viewModel.pageFailed(Failure("Page failed to load", action))
                 }
             }
         }
@@ -444,28 +446,20 @@ class SearchActivity : ComponentActivity() {
     // The page is loaded behind the grid, then parsed
     private fun load(url: String) {
         debugLog("Load: $url")
-        webShown = true
-        browsing = false
         verifying = false
-        failure = null
-        results = null
-        translation = null
-        parsing = true
         readJob?.cancel()
         val uri = Uri.parse(url)
-        pageUrl = url
-        lensPage = uri.getQueryParameter("vsrid") != null
-        tab = listOf("udm", "tbm").firstNotNullOfOrNull { key -> uri.getQueryParameter(key)?.let { "$key=$it" } }
+        val lensPage = uri.getQueryParameter("vsrid") != null
+        val tab = listOf("udm", "tbm").firstNotNullOfOrNull { key -> uri.getQueryParameter(key)?.let { "$key=$it" } }
             ?: if (lensPage) "udm=26" else null
-        expand++
+        viewModel.pageLoading(url, tab, lensPage)
         if (tab == AI_MODE) return browse(url)
         awaiting = true
         web.loadUrl(url)
         readJob = activityScope.launch {
             delay(20_000)
             awaiting = false
-            parsing = false
-            failure = Failure("Connection timed out") { load(url) }
+            viewModel.pageFailed(Failure("Connection timed out"))
         }
     }
 
@@ -473,30 +467,28 @@ class SearchActivity : ComponentActivity() {
         debugLog("Browse: $url")
         readJob?.cancel()
         awaiting = false
-        parsing = false
-        browsing = true
-        failure = null
+        viewModel.browsing()
         web.loadUrl(url)
     }
 
     // udm or tbm selects the result tab
     private fun openTab(param: String?) {
-        val uri = Uri.parse(pageUrl ?: return)
+        val uri = Uri.parse(ui.pageUrl ?: return)
         val target = uri.buildUpon().clearQuery()
         uri.queryParameterNames.filter { it != "udm" && it != "tbm" }
             .forEach { target.appendQueryParameter(it, uri.getQueryParameter(it)) }
         param?.let { target.appendQueryParameter(it.substringBefore('='), it.substringAfter('=')) }
         load(target.build().toString())
-        tab = param
+        viewModel.selectTab(param)
     }
 
     private fun toggleWeb() {
-        val url = pageUrl ?: return
-        if (browsing) load(url) else browse(url)
+        val url = ui.pageUrl ?: return
+        if (ui.browsing) load(url) else browse(url)
     }
 
     private fun read() {
-        val url = pageUrl ?: return
+        val url = ui.pageUrl ?: return
         readJob?.cancel()
         readJob = activityScope.launch {
             // Accepted once two reads agree, as the page renders in steps
@@ -520,19 +512,15 @@ class SearchActivity : ComponentActivity() {
                 .distinctBy { it.url }
             debugLog("Results: shown=${shown.size}, served=${served.size}, total=${list.size}, $url")
             awaiting = false
-            if (list.isEmpty()) failure = Failure("No matches found") { load(url) }
-            else {
-                results = withThumbnails(list)
-                expand++
-            }
-            parsing = false
+            if (list.isEmpty()) viewModel.pageFailed(Failure("No matches found"))
+            else viewModel.resultsRead(withThumbnails(list))
         }
     }
 
     // Served HTML is what the parser reads; the shown page differs from it
     private fun savePage() {
-        val url = pageUrl ?: return
-        val name = "cts-${tab?.substringAfter('=') ?: "all"}"
+        val url = ui.pageUrl ?: return
+        val name = "cts-${ui.tab?.substringAfter('=') ?: "all"}"
         activityScope.launch {
             web.evaluateJavascript(fetchScript(url), null)
             var attempts = 0
@@ -614,7 +602,7 @@ class SearchActivity : ComponentActivity() {
                     last = r
                     Word(text, r, line)
                 }
-                canTranslate = true
+                viewModel.translationAvailable(true)
             }
         }
     }
@@ -623,17 +611,18 @@ class SearchActivity : ComponentActivity() {
         val agent = web.settings.userAgentString
         val width = resources.displayMetrics.widthPixels
         val height = resources.displayMetrics.heightPixels
-        loading = true
-        failure = null
+        viewModel.uploadStarted()
         activityScope.launch {
             val result = attempt { lens.upload(crop, agent, width, height) }
             if (current != session) return@launch
-            loading = false
-            result.onSuccess { lensUrl = it; load(it) }
-                .onFailure {
-                    debugLog("Upload failed", it)
-                    failure = Failure(errorMessage(it)) { searchImage(crop, current) }
-                }
+            result.onSuccess {
+                viewModel.uploadFinished()
+                lensUrl = it
+                load(it)
+            }.onFailure {
+                debugLog("Upload failed", it)
+                viewModel.uploadFinished(Failure(errorMessage(it), Retry.IMAGE))
+            }
         }
     }
 
@@ -656,7 +645,7 @@ class SearchActivity : ComponentActivity() {
                     line++
                     l.elements.mapNotNull { e -> e.boundingBox?.let { Word(e.text, it, line) } }
                 }
-                canTranslate = select.words.isNotEmpty()
+                viewModel.translationAvailable(select.words.isNotEmpty())
             }
     }
 
@@ -666,11 +655,8 @@ class SearchActivity : ComponentActivity() {
         actions.clear()
         readJob?.cancel()
         awaiting = false
-        results = null
-        translation = null
-        pageUrl = null
-        parsing = false
-        thumbnail = crop.asImageBitmap()
+        lastCrop = crop
+        viewModel.imageSelected(crop.asImageBitmap())
         searchImage(crop, current)
         val image = InputImage.fromBitmap(crop, 0)
         ocr.process(image).addOnSuccessListener { result ->
@@ -696,11 +682,10 @@ class SearchActivity : ComponentActivity() {
         if (select.labels.isNotEmpty() || select.translated != null) {
             select.labels = emptyList()
             select.translated = null
-            translateLabel = "Translate screen"
+            viewModel.originalShown()
             return
         }
-        translating = true
-        translateLabel = "Translating\u2026"
+        viewModel.translationStarted()
         if (settings.settings.value.lensTranslate) translateWithLens(screen) else translateOnDevice()
     }
 
@@ -717,8 +702,7 @@ class SearchActivity : ComponentActivity() {
             }.onSuccess { (url, image) ->
                 screenUrl = url
                 select.translated = image
-                translating = false
-                translateLabel = "Show original"
+                viewModel.translationFinished(true)
             }.onFailure {
                 debugLog("Lens translation failed", it)
                 // A stale upload session is replaced on the next try
@@ -733,24 +717,16 @@ class SearchActivity : ComponentActivity() {
         translateLines(select.words, settings.settings.value.target) { result ->
             if (isDestroyed) return@translateLines
             select.labels = result.orEmpty()
-            translating = false
-            translateLabel = if (result == null) "Translation unavailable" else "Show original"
+            viewModel.translationFinished(result != null)
         }
     }
 
     private fun showText(text: String) {
         session++
-        loading = false
         lensUrl = null
         readJob?.cancel()
         awaiting = false
-        browsing = false
-        parsing = false
-        pageUrl = null
-        translation = null
-        thumbnail = null
-        results = null
-        failure = null
+        viewModel.textSelected()
         input.setTextAndPlaceCursorAtEnd(text)
         actions.clear()
         addText(text)
@@ -760,7 +736,7 @@ class SearchActivity : ComponentActivity() {
         add("Search") { lensUrl = null; input.setTextAndPlaceCursorAtEnd(text); submit() }
         add("Translate") {
             translateLines(listOf(Word(text, Rect(), 1)), settings.settings.value.target) { result ->
-                if (!isDestroyed) translation = result?.firstOrNull()?.text ?: "Translation unavailable"
+                if (!isDestroyed) viewModel.textTranslated(result?.firstOrNull()?.text ?: "Translation unavailable")
             }
         }
         add("Copy") {
