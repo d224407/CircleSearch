@@ -1,0 +1,34 @@
+package dev.app.circlesearch.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class DefaultSettingsRepositoryTest {
+    @Test
+    fun emptyPreferencesGiveDefaults() {
+        val repository = DefaultSettingsRepository(FakeSharedPreferences())
+
+        assertEquals(UserSettings(), repository.settings.value)
+    }
+
+    @Test
+    fun storedValuesAreRead() {
+        val prefs = FakeSharedPreferences(mutableMapOf("size" to 64, "target" to "vi"))
+
+        val settings = DefaultSettingsRepository(prefs).settings.value
+
+        assertEquals(64, settings.size)
+        assertEquals("vi", settings.target)
+    }
+
+    @Test
+    fun updateWritesOnlyChangedKeys() {
+        val prefs = FakeSharedPreferences()
+        val repository = DefaultSettingsRepository(prefs)
+
+        repository.update { it.copy(edge = true) }
+
+        assertEquals(listOf("edge"), prefs.written)
+        assertEquals(true, repository.settings.value.edge)
+    }
+}
