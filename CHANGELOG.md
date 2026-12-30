@@ -6,10 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- Unit tests for the settings repository and view model
+- Unit tests for the settings repository and view models
+- Baseline Profile for the app's own code
 
 ### Changed
 
 - Dependency versions moved to a Gradle version catalog
 - Settings are read and written through a repository and a view model
 - Lens requests run in coroutines through a repository
+- Search screen state is held in a view model
+- The capture service reads settings through the repository
+- Setup pages use Navigation 3
