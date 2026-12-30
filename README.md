@@ -1,5 +1,9 @@
 # Circle Search
 
+Circle, tap or select anything on screen to search, translate or act on it.
+
+## Features
+
 - Draggable floating button that captures the current screen
 - Bottom edge hold and default assistant launch
 - Adjustable button size and opacity
@@ -19,4 +23,11 @@
 - Result sources, prices, ratings and stock status
 - Lens and text search results in a native grid: All, Visual, Exact, Images, Shopping, Videos, News, Short videos, Forums, Web, Books, AI Mode
 - Add text to an image search
-- Android 11+
+
+## Requirements
+
+Android 11 (API 30) or later, arm64-v8a.
+
+## License
+
+[GNU General Public License v3.0](LICENSE)
