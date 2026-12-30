@@ -6,7 +6,6 @@ import android.content.Intent
 import android.provider.Settings
 import android.widget.ImageView
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -20,6 +19,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.navigation3.runtime.NavEntry
+import androidx.navigation3.ui.NavDisplay
 
 private const val CHOOSE = 0
 private const val ASSISTANT = 1
@@ -29,7 +30,7 @@ private const val GESTURE = 2
 fun ComponentActivity.SetupScreen() {
     var page by rememberSaveable { mutableIntStateOf(CHOOSE) }
     var agreed by rememberSaveable { mutableStateOf(false) }
-    BackHandler(page != CHOOSE) { page = CHOOSE }
+    val backStack = if (page == CHOOSE) listOf(CHOOSE) else listOf(CHOOSE, page)
     Scaffold(
         topBar = {
             MediumFlexibleTopAppBar(
@@ -63,19 +64,28 @@ fun ComponentActivity.SetupScreen() {
             ) { Text("Go to settings") }
         }
     ) { padding ->
-        Column(
-            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)
-        ) {
-            when (page) {
-                ASSISTANT -> AssistantSteps()
-                GESTURE -> GestureSteps(agreed) { agreed = it }
-                else -> {
-                    Choice(0, R.drawable.ic_mic, "Assistant app") { page = ASSISTANT }
-                    Choice(1, R.drawable.ic_touch, "Button or gesture") { page = GESTURE }
+        NavDisplay(
+            backStack = backStack,
+            modifier = Modifier.fillMaxSize().padding(padding),
+            onBack = { page = CHOOSE },
+            entryProvider = { key ->
+                NavEntry(key) {
+                    Column(
+                        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)
+                    ) {
+                        when (key) {
+                            ASSISTANT -> AssistantSteps()
+                            GESTURE -> GestureSteps(agreed) { agreed = it }
+                            else -> {
+                                Choice(0, R.drawable.ic_mic, "Assistant app") { page = ASSISTANT }
+                                Choice(1, R.drawable.ic_touch, "Button or gesture") { page = GESTURE }
+                            }
+                        }
+                    }
                 }
             }
-        }
+        )
     }
 }
 
