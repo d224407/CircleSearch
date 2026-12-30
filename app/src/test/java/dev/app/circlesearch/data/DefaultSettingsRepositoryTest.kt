@@ -22,6 +22,16 @@ class DefaultSettingsRepositoryTest {
     }
 
     @Test
+    fun writesFromAnotherInstanceAreSeen() {
+        val prefs = FakeSharedPreferences()
+        val observer = DefaultSettingsRepository(prefs)
+
+        DefaultSettingsRepository(prefs).update { it.copy(size = 70) }
+
+        assertEquals(70, observer.settings.value.size)
+    }
+
+    @Test
     fun updateWritesOnlyChangedKeys() {
         val prefs = FakeSharedPreferences()
         val repository = DefaultSettingsRepository(prefs)

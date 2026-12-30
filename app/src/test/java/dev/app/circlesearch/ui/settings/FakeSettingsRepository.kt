@@ -10,4 +10,12 @@ class FakeSettingsRepository : SettingsRepository {
     override fun update(transform: (UserSettings) -> UserSettings) {
         settings.value = transform(settings.value)
     }
+
+    private var position: Pair<Int, Int>? = null
+
+    override fun buttonPosition(defaultY: Int) = position ?: (0 to defaultY)
+
+    override fun saveButtonPosition(x: Int, y: Int) {
+        position = x to y
+    }
 }

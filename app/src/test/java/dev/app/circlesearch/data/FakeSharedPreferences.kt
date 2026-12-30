@@ -19,9 +19,13 @@ class FakeSharedPreferences(val values: MutableMap<String, Any?> = mutableMapOf(
     override fun contains(key: String) = key in values
     override fun edit(): SharedPreferences.Editor = Editor()
 
+    private val listeners = mutableListOf<SharedPreferences.OnSharedPreferenceChangeListener>()
+
     override fun registerOnSharedPreferenceChangeListener(
         listener: SharedPreferences.OnSharedPreferenceChangeListener?
-    ) = Unit
+    ) {
+        listener?.let { listeners += it }
+    }
 
     override fun unregisterOnSharedPreferenceChangeListener(
         listener: SharedPreferences.OnSharedPreferenceChangeListener?
@@ -42,6 +46,8 @@ class FakeSharedPreferences(val values: MutableMap<String, Any?> = mutableMapOf(
         override fun remove(key: String) = apply { values.remove(key) }
         override fun clear() = apply { values.clear() }
         override fun commit() = true
-        override fun apply() = Unit
+        override fun apply() {
+            listeners.forEach { it.onSharedPreferenceChanged(this@FakeSharedPreferences, null) }
+        }
     }
 }

@@ -21,11 +21,29 @@ interface SettingsRepository {
     val settings: StateFlow<UserSettings>
 
     fun update(transform: (UserSettings) -> UserSettings)
+
+    // Floating button position, kept apart so moving it does not emit settings
+    fun buttonPosition(defaultY: Int): Pair<Int, Int>
+
+    fun saveButtonPosition(x: Int, y: Int)
 }
 
 class DefaultSettingsRepository(private val prefs: SharedPreferences) : SettingsRepository {
     private val state = MutableStateFlow(read())
     override val settings = state.asStateFlow()
+
+    // SharedPreferences holds listeners weakly, so keep a reference
+    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> state.value = read() }
+
+    init {
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+    }
+
+    override fun buttonPosition(defaultY: Int) = prefs.getInt("x", 0) to prefs.getInt("y", defaultY)
+
+    override fun saveButtonPosition(x: Int, y: Int) {
+        prefs.edit().putInt("x", x).putInt("y", y).apply()
+    }
 
     override fun update(transform: (UserSettings) -> UserSettings) {
         val old = state.value

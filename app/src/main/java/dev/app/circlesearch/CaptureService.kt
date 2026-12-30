@@ -2,7 +2,6 @@ package dev.app.circlesearch
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
-import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.PixelFormat
 import android.view.*
@@ -11,6 +10,14 @@ import android.widget.FrameLayout
 import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import dev.app.circlesearch.data.DefaultSettingsRepository
+import dev.app.circlesearch.data.SettingsRepository
+import dev.app.circlesearch.data.UserSettings
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import java.io.File
 import kotlin.math.abs
 
@@ -22,20 +29,27 @@ class CaptureService : AccessibilityService() {
     private val overlays = mutableListOf<View>()
     private var busy = false
     private val wm by lazy { getSystemService(WindowManager::class.java) }
-    private val prefs by lazy { getSharedPreferences("settings", MODE_PRIVATE) }
-    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> rebuild() }
+    private val repository: SettingsRepository by lazy {
+        DefaultSettingsRepository(getSharedPreferences("settings", MODE_PRIVATE))
+    }
+    private val scope = MainScope()
 
     override fun onServiceConnected() {
         instance = this
-        prefs.registerOnSharedPreferenceChangeListener(listener)
-        rebuild()
+        scope.launch {
+            // Only what changes the overlays triggers a rebuild
+            repository.settings
+                .map { UserSettings(edge = it.edge, button = it.button, size = it.size, opacity = it.opacity) }
+                .distinctUntilChanged()
+                .collect { rebuild(it) }
+        }
     }
 
-    private fun rebuild() {
+    private fun rebuild(settings: UserSettings) {
         overlays.forEach { wm.removeView(it) }
         overlays.clear()
-        if (prefs.getBoolean("button", true)) addButton()
-        if (prefs.getBoolean("edge", false)) addEdge()
+        if (settings.button) addButton(settings)
+        if (settings.edge) addEdge()
     }
 
     private fun params(w: Int, h: Int, g: Int) = WindowManager.LayoutParams(
@@ -57,13 +71,14 @@ class CaptureService : AccessibilityService() {
         add(view, params(metrics.widthPixels / 2, (20 * metrics.density).toInt(), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
     }
 
-    private fun addButton() {
-        val size = (prefs.getInt("size", 56) * resources.displayMetrics.density).toInt()
+    private fun addButton(settings: UserSettings) {
+        val size = (settings.size * resources.displayMetrics.density).toInt()
         val params = params(size, size, Gravity.TOP or Gravity.START).apply {
-            x = prefs.getInt("x", 0)
-            y = prefs.getInt("y", size * 6)
+            val (savedX, savedY) = repository.buttonPosition(defaultY = size * 6)
+            x = savedX
+            y = savedY
         }
-        val alphaValue = prefs.getInt("opacity", 90) / 100f
+        val alphaValue = settings.opacity / 100f
         val view = object : FrameLayout(this) {
             // The wrapper owns every touch so it can drag the button
             override fun onInterceptTouchEvent(ev: MotionEvent) = true
@@ -97,12 +112,8 @@ class CaptureService : AccessibilityService() {
                     params.y = startY + dy.toInt()
                     wm.updateViewLayout(v, params)
                 }
-                // Position is not observed by rebuild to avoid re-adding mid-gesture
-                MotionEvent.ACTION_UP -> if (!moved) v.performClick() else {
-                    prefs.unregisterOnSharedPreferenceChangeListener(listener)
-                    prefs.edit().putInt("x", params.x).putInt("y", params.y).commit()
-                    prefs.registerOnSharedPreferenceChangeListener(listener)
-                }
+                MotionEvent.ACTION_UP ->
+                    if (!moved) v.performClick() else repository.saveButtonPosition(params.x, params.y)
             }
             true
         }
@@ -154,7 +165,7 @@ class CaptureService : AccessibilityService() {
 
     override fun onDestroy() {
         instance = null
-        prefs.unregisterOnSharedPreferenceChangeListener(listener)
+        scope.cancel()
         overlays.forEach { wm.removeView(it) }
         overlays.clear()
         super.onDestroy()
