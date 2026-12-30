@@ -17,7 +17,9 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
+import dev.app.circlesearch.data.DefaultLensRepository
 import dev.app.circlesearch.data.DefaultSettingsRepository
+import dev.app.circlesearch.data.LensRepository
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -54,6 +56,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
@@ -92,6 +95,7 @@ class SearchActivity : ComponentActivity() {
             }
         )
     }
+    private val lens: LensRepository = DefaultLensRepository()
     private val scanner by lazy { BarcodeScanning.getClient() }
     private lateinit var web: WebView
     private val settings by lazy {
@@ -122,7 +126,7 @@ class SearchActivity : ComponentActivity() {
     private var awaiting = false
     private var verifying = false
     private var readJob: Job? = null
-    private val parseScope = MainScope()
+    private val activityScope = MainScope()
     private var thumbnail by mutableStateOf<ImageBitmap?>(null)
 
     override fun onCreate(state: Bundle?) {
@@ -457,7 +461,7 @@ class SearchActivity : ComponentActivity() {
         if (tab == AI_MODE) return browse(url)
         awaiting = true
         web.loadUrl(url)
-        readJob = parseScope.launch {
+        readJob = activityScope.launch {
             delay(20_000)
             awaiting = false
             parsing = false
@@ -494,7 +498,7 @@ class SearchActivity : ComponentActivity() {
     private fun read() {
         val url = pageUrl ?: return
         readJob?.cancel()
-        readJob = parseScope.launch {
+        readJob = activityScope.launch {
             // Accepted once two reads agree, as the page renders in steps
             var shown = emptyList<Hit>()
             var attempts = 0
@@ -529,7 +533,7 @@ class SearchActivity : ComponentActivity() {
     private fun savePage() {
         val url = pageUrl ?: return
         val name = "cts-${tab?.substringAfter('=') ?: "all"}"
-        parseScope.launch {
+        activityScope.launch {
             web.evaluateJavascript(fetchScript(url), null)
             var attempts = 0
             while (attempts++ < 60 && !isTrue("window.done === true")) delay(250)
@@ -583,34 +587,34 @@ class SearchActivity : ComponentActivity() {
         val agent = web.settings.userAgentString
         val width = resources.displayMetrics.widthPixels
         val height = resources.displayMetrics.heightPixels
-        thread {
-            val upload = runCatching { lensUpload(screen, agent, width, height) }
-            val result = upload.mapCatching { lensMetadata(it, agent) }
-            result.onFailure { debugLog("Lens detection failed", it) }
-            runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
-                screenUrl = upload.getOrNull()
-                val data = result.getOrNull() ?: return@runOnUiThread
-                fun RectF.scaled() = Rect(
-                    (left * screen.width).toInt(), (top * screen.height).toInt(),
-                    (right * screen.width).toInt(), (bottom * screen.height).toInt()
-                )
-                if (data.objects.isNotEmpty()) {
-                    lensObjects = true
-                    select.objects = data.objects.map { it.scaled() }
+        activityScope.launch {
+            val upload = attempt { lens.upload(screen, agent, width, height) }
+            val result = upload.mapCatching { lens.metadata(it, agent) }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    debugLog("Lens detection failed", it)
                 }
-                if (data.words.isNotEmpty()) {
-                    lensWords = true
-                    var line = 0
-                    var last: Rect? = null
-                    select.words = data.words.map { (text, box) ->
-                        val r = box.scaled()
-                        if (last?.let { r.centerY() > it.bottom || r.centerY() < it.top } != false) line++
-                        last = r
-                        Word(text, r, line)
-                    }
-                    canTranslate = true
+            screenUrl = upload.getOrNull()
+            val data = result.getOrNull() ?: return@launch
+            fun RectF.scaled() = Rect(
+                (left * screen.width).toInt(), (top * screen.height).toInt(),
+                (right * screen.width).toInt(), (bottom * screen.height).toInt()
+            )
+            if (data.objects.isNotEmpty()) {
+                lensObjects = true
+                select.objects = data.objects.map { it.scaled() }
+            }
+            if (data.words.isNotEmpty()) {
+                lensWords = true
+                var line = 0
+                var last: Rect? = null
+                select.words = data.words.map { (text, box) ->
+                    val r = box.scaled()
+                    if (last?.let { r.centerY() > it.bottom || r.centerY() < it.top } != false) line++
+                    last = r
+                    Word(text, r, line)
                 }
+                canTranslate = true
             }
         }
     }
@@ -621,19 +625,21 @@ class SearchActivity : ComponentActivity() {
         val height = resources.displayMetrics.heightPixels
         loading = true
         failure = null
-        thread {
-            val result = runCatching { lensUpload(crop, agent, width, height) }
-            runOnUiThread {
-                if (isDestroyed || current != session) return@runOnUiThread
-                loading = false
-                result.onSuccess { lensUrl = it; load(it) }
-                    .onFailure {
-                        debugLog("Upload failed", it)
-                        failure = Failure(errorMessage(it)) { searchImage(crop, current) }
-                    }
-            }
+        activityScope.launch {
+            val result = attempt { lens.upload(crop, agent, width, height) }
+            if (current != session) return@launch
+            loading = false
+            result.onSuccess { lensUrl = it; load(it) }
+                .onFailure {
+                    debugLog("Upload failed", it)
+                    failure = Failure(errorMessage(it)) { searchImage(crop, current) }
+                }
         }
     }
+
+    // Like runCatching, but lets cancellation through
+    private suspend fun <T> attempt(block: suspend () -> T): Result<T> =
+        runCatching { block() }.onFailure { if (it is CancellationException) throw it }
 
     private fun detect(screen: Bitmap, select: SelectView) {
             val options = ObjectDetectorOptions.Builder()
@@ -704,25 +710,21 @@ class SearchActivity : ComponentActivity() {
         val height = resources.displayMetrics.heightPixels
         val target = settings.settings.value.target ?: Locale.getDefault().language
         val uploaded = screenUrl
-        thread {
-            val result = runCatching {
-                val url = uploaded ?: lensUpload(screen, agent, width, height)
-                url to lensTranslate(url, target, agent)
-            }
-            runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
-                result.onSuccess { (url, image) ->
-                    screenUrl = url
-                    select.translated = image
-                    translating = false
-                    translateLabel = "Show original"
-                }.onFailure {
-                    debugLog("Lens translation failed", it)
-                    // A stale upload session is replaced on the next try
-                    screenUrl = null
-                    Toast.makeText(this, "Lens translation failed, using on-device", Toast.LENGTH_SHORT).show()
-                    translateOnDevice()
-                }
+        activityScope.launch {
+            attempt {
+                val url = uploaded ?: lens.upload(screen, agent, width, height)
+                url to lens.translate(url, target, agent)
+            }.onSuccess { (url, image) ->
+                screenUrl = url
+                select.translated = image
+                translating = false
+                translateLabel = "Show original"
+            }.onFailure {
+                debugLog("Lens translation failed", it)
+                // A stale upload session is replaced on the next try
+                screenUrl = null
+                toast("Lens translation failed, using on-device")
+                translateOnDevice()
             }
         }
     }
@@ -786,7 +788,7 @@ class SearchActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        parseScope.cancel()
+        activityScope.cancel()
         if (::web.isInitialized) web.destroy()
         ocr.close()
         scanner.close()
