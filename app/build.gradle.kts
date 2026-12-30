@@ -1,6 +1,6 @@
 plugins {
-    id("com.android.application")
-    id("org.jetbrains.kotlin.plugin.compose")
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
 }
 base { archivesName = "CircleSearch" }
 
@@ -32,15 +32,18 @@ android {
     }
 }
 dependencies {
-    implementation("androidx.compose.material3:material3:1.6.0-alpha03")
-    implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")
-    implementation("androidx.activity:activity-compose:1.13.0")
-    implementation("com.google.android.gms:play-services-mlkit-text-recognition-chinese:16.0.1")
-    implementation("com.google.android.gms:play-services-mlkit-text-recognition-japanese:16.0.1")
-    implementation("com.google.android.gms:play-services-mlkit-text-recognition-korean:16.0.1")
-    implementation("com.google.android.gms:play-services-mlkit-text-recognition-devanagari:16.0.1")
-    implementation("com.google.mlkit:translate:17.0.3")
-    implementation("com.google.android.gms:play-services-mlkit-language-id:17.0.0")
-    implementation("com.google.mlkit:object-detection:17.0.2")
-    implementation("com.google.android.gms:play-services-mlkit-barcode-scanning:18.3.1")
+    implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.mlkit.text.recognition)
+    implementation(libs.mlkit.text.recognition.chinese)
+    implementation(libs.mlkit.text.recognition.japanese)
+    implementation(libs.mlkit.text.recognition.korean)
+    implementation(libs.mlkit.text.recognition.devanagari)
+    implementation(libs.mlkit.translate)
+    implementation(libs.mlkit.language.id)
+    implementation(libs.mlkit.object.detection)
+    implementation(libs.mlkit.barcode.scanning)
+    testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
 }
