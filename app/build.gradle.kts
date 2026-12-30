@@ -42,7 +42,7 @@ dependencies {
     implementation(libs.mlkit.text.recognition.devanagari)
     implementation(libs.mlkit.translate)
     implementation(libs.mlkit.language.id)
-    implementation(libs.mlkit.object.detection)
+    implementation(libs.mlkit.objectDetection)
     implementation(libs.mlkit.barcode.scanning)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
