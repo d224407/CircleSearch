@@ -17,6 +17,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
+import dev.app.circlesearch.data.DefaultSettingsRepository
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -82,7 +83,7 @@ private const val AI_MODE = "udm=50"
 class SearchActivity : ComponentActivity() {
     private val ocr by lazy {
         TextRecognition.getClient(
-            when (prefs.getInt("script", 0)) {
+            when (settings.settings.value.script) {
                 1 -> ChineseTextRecognizerOptions.Builder().build()
                 2 -> JapaneseTextRecognizerOptions.Builder().build()
                 3 -> KoreanTextRecognizerOptions.Builder().build()
@@ -93,7 +94,9 @@ class SearchActivity : ComponentActivity() {
     }
     private val scanner by lazy { BarcodeScanning.getClient() }
     private lateinit var web: WebView
-    private val prefs by lazy { getSharedPreferences("settings", MODE_PRIVATE) }
+    private val settings by lazy {
+        DefaultSettingsRepository(getSharedPreferences("settings", MODE_PRIVATE))
+    }
     private var lensObjects = false
     private var lensWords = false
     private lateinit var select: SelectView
@@ -148,8 +151,8 @@ class SearchActivity : ComponentActivity() {
             ).also {
                 select = it
                 detect(screen, it)
-                if (prefs.getBoolean("lens", false)) lensDetect(screen, it)
-                if (prefs.getBoolean("lensTranslate", false)) canTranslate = true
+                if (settings.settings.value.lens) lensDetect(screen, it)
+                if (settings.settings.value.lensTranslate) canTranslate = true
             }
         }
         val sheet = rememberBottomSheetState(
@@ -692,14 +695,14 @@ class SearchActivity : ComponentActivity() {
         }
         translating = true
         translateLabel = "Translating\u2026"
-        if (prefs.getBoolean("lensTranslate", false)) translateWithLens(screen) else translateOnDevice()
+        if (settings.settings.value.lensTranslate) translateWithLens(screen) else translateOnDevice()
     }
 
     private fun translateWithLens(screen: Bitmap) {
         val agent = web.settings.userAgentString
         val width = resources.displayMetrics.widthPixels
         val height = resources.displayMetrics.heightPixels
-        val target = prefs.getString("target", null) ?: Locale.getDefault().language
+        val target = settings.settings.value.target ?: Locale.getDefault().language
         val uploaded = screenUrl
         thread {
             val result = runCatching {
@@ -725,7 +728,7 @@ class SearchActivity : ComponentActivity() {
     }
 
     private fun translateOnDevice() {
-        translateLines(select.words, prefs.getString("target", null)) { result ->
+        translateLines(select.words, settings.settings.value.target) { result ->
             if (isDestroyed) return@translateLines
             select.labels = result.orEmpty()
             translating = false
@@ -754,7 +757,7 @@ class SearchActivity : ComponentActivity() {
     private fun addText(text: String) {
         add("Search") { lensUrl = null; input.setTextAndPlaceCursorAtEnd(text); submit() }
         add("Translate") {
-            translateLines(listOf(Word(text, Rect(), 1)), prefs.getString("target", null)) { result ->
+            translateLines(listOf(Word(text, Rect(), 1)), settings.settings.value.target) { result ->
                 if (!isDestroyed) translation = result?.firstOrNull()?.text ?: "Translation unavailable"
             }
         }

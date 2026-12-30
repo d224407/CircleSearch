@@ -10,6 +10,7 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -20,12 +21,23 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import dev.app.circlesearch.data.DefaultSettingsRepository
+import dev.app.circlesearch.ui.settings.SettingsViewModel
 import com.google.mlkit.nl.translate.TranslateLanguage
 import java.util.Locale
 import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
-    private val prefs by lazy { getSharedPreferences("settings", MODE_PRIVATE) }
+    private val viewModel by viewModels<SettingsViewModel> {
+        viewModelFactory {
+            initializer {
+                SettingsViewModel(DefaultSettingsRepository(getSharedPreferences("settings", MODE_PRIVATE)))
+            }
+        }
+    }
 
     override fun onCreate(state: Bundle?) {
         enableEdgeToEdge()
@@ -50,6 +62,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun SettingsScreen() {
+        val state by viewModel.uiState.collectAsStateWithLifecycle()
         val behavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
         Scaffold(
             modifier = Modifier.nestedScroll(behavior.nestedScrollConnection),
@@ -68,27 +81,30 @@ class MainActivity : ComponentActivity() {
                 Header("Activation")
                 Link(0, "Accessibility service", Settings.ACTION_ACCESSIBILITY_SETTINGS)
                 Link(1, "Default assistant", Settings.ACTION_VOICE_INPUT_SETTINGS)
-                Toggle(2, 3, "Bottom edge hold", "edge", false)
+                Toggle(2, 3, "Bottom edge hold", state.edge) { on -> viewModel.update { it.copy(edge = on) } }
 
                 Header("Floating button")
-                Toggle(0, 3, "Show button", "button", true)
-                SliderItem(1, "Size", "size", 56, 40, 80)
-                SliderItem(2, "Opacity", "opacity", 90, 20, 100)
+                Toggle(0, 3, "Show button", state.button) { on -> viewModel.update { it.copy(button = on) } }
+                SliderItem(1, "Size", state.size, 40..80) { v -> viewModel.update { it.copy(size = v) } }
+                SliderItem(2, "Opacity", state.opacity, 20..100) { v -> viewModel.update { it.copy(opacity = v) } }
 
                 Header("Search")
-                Toggle(0, 3, "Upload screen for Lens detection", "lens", false)
-                Toggle(1, 3, "Upload screen for Lens translation", "lensTranslate", false)
-                LanguageItem(2, 3)
+                Toggle(0, 3, "Upload screen for Lens detection", state.lens) { on ->
+                    viewModel.update { it.copy(lens = on) }
+                }
+                Toggle(1, 3, "Upload screen for Lens translation", state.lensTranslate) { on ->
+                    viewModel.update { it.copy(lensTranslate = on) }
+                }
+                LanguageItem(2, 3, state.target) { code -> viewModel.update { it.copy(target = code) } }
 
                 Header("Text recognition")
-                var script by remember { mutableIntStateOf(prefs.getInt("script", 0)) }
                 val names = listOf("Latin", "Chinese", "Japanese", "Korean", "Devanagari")
                 names.forEachIndexed { index, name ->
                     SegmentedListItem(
-                        selected = script == index,
-                        onClick = { script = index; prefs.edit().putInt("script", index).apply() },
+                        selected = state.script == index,
+                        onClick = { viewModel.update { it.copy(script = index) } },
                         shapes = ListItemDefaults.segmentedShapes(index, names.size),
-                        trailingContent = { RadioButton(selected = script == index, onClick = null) }
+                        trailingContent = { RadioButton(selected = state.script == index, onClick = null) }
                     ) { Text(name) }
                 }
             }
@@ -96,17 +112,15 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun LanguageItem(index: Int, count: Int) {
+    private fun LanguageItem(index: Int, count: Int, target: String?, onPick: (String?) -> Unit) {
         var open by remember { mutableStateOf(false) }
-        var target by remember { mutableStateOf(prefs.getString("target", null)) }
         val languages = remember {
             TranslateLanguage.getAllLanguages().map { it to Locale.forLanguageTag(it).displayName }
                 .sortedBy { it.second }
         }
         fun pick(code: String?) {
-            target = code
             open = false
-            prefs.edit().putString("target", code).apply()
+            onPick(code)
         }
         SegmentedListItem(
             onClick = { open = true },
@@ -139,11 +153,10 @@ class MainActivity : ComponentActivity() {
     ) { Text(title) }
 
     @Composable
-    private fun Toggle(index: Int, count: Int, title: String, key: String, default: Boolean) {
-        var on by remember { mutableStateOf(prefs.getBoolean(key, default)) }
+    private fun Toggle(index: Int, count: Int, title: String, on: Boolean, onChange: (Boolean) -> Unit) {
         SegmentedListItem(
             checked = on,
-            onCheckedChange = { on = it; prefs.edit().putBoolean(key, it).apply() },
+            onCheckedChange = onChange,
             shapes = ListItemDefaults.segmentedShapes(index, count),
             trailingContent = {
                 Switch(
@@ -158,9 +171,9 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun SliderItem(index: Int, title: String, key: String, default: Int, from: Int, to: Int) {
+    private fun SliderItem(index: Int, title: String, value: Int, range: IntRange, onSave: (Int) -> Unit) {
         val slider = remember {
-            SliderState(prefs.getInt(key, default).coerceIn(from, to).toFloat(), 0, from.toFloat()..to.toFloat())
+            SliderState(value.coerceIn(range).toFloat(), 0, range.first.toFloat()..range.last.toFloat())
         }
         SegmentedListItem(
             onClick = {},
@@ -170,7 +183,7 @@ class MainActivity : ComponentActivity() {
                 Slider(
                     state = slider,
                     onValueChange = { slider.value = it },
-                    onValueChangeFinished = { prefs.edit().putInt(key, slider.value.roundToInt()).apply() }
+                    onValueChangeFinished = { onSave(slider.value.roundToInt()) }
                 )
             }
         ) { Text(title) }
