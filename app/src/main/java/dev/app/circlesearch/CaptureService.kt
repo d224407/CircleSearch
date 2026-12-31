@@ -1,5 +1,7 @@
 package dev.app.circlesearch
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
 import android.graphics.Bitmap
@@ -52,6 +54,11 @@ class CaptureService : AccessibilityService() {
         if (settings.edge) addEdge()
     }
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        rebuild(repository.settings.value)
+    }
+
     private fun params(w: Int, h: Int, g: Int) = WindowManager.LayoutParams(
         w, h, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT
@@ -75,8 +82,9 @@ class CaptureService : AccessibilityService() {
         val size = (settings.size * resources.displayMetrics.density).toInt()
         val params = params(size, size, Gravity.TOP or Gravity.START).apply {
             val (savedX, savedY) = repository.buttonPosition(defaultY = size * 6)
-            x = savedX
-            y = savedY
+            val screen = resources.displayMetrics
+            x = savedX.coerceIn(0, maxOf(0, screen.widthPixels - size))
+            y = savedY.coerceIn(0, maxOf(0, screen.heightPixels - size))
         }
         val alphaValue = settings.opacity / 100f
         val view = object : FrameLayout(this) {
@@ -142,6 +150,7 @@ class CaptureService : AccessibilityService() {
 
                 override fun onFailure(errorCode: Int) {
                     debugLog("Screenshot failed: $errorCode")
+                    android.widget.Toast.makeText(this@CaptureService, R.string.capture_failed, android.widget.Toast.LENGTH_SHORT).show()
                     done()
                 }
             })
@@ -154,10 +163,15 @@ class CaptureService : AccessibilityService() {
     }
 
     private fun open(bitmap: Bitmap) {
-        File(cacheDir, "screen.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        startActivity(Intent(this, SearchActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-                    or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+        scope.launch {
+            // PNG encoding is too slow for the main thread
+            withContext(Dispatchers.IO) {
+                File(cacheDir, "screen.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }
+            startActivity(Intent(this@CaptureService, SearchActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                        or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit

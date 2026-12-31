@@ -1,1 +1,1 @@
-<resources><string name="app_name">Circle Search</string><string name="service">Captures the screen when you tap the search button.</string></resources>
+<resources><string name="app_name">Circle Search</string><string name="service">Captures the screen when you tap the search button.</string><string name="capture_failed">Could not capture the screen. Try again.</string></resources>
