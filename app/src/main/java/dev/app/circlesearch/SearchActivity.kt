@@ -388,7 +388,7 @@ class SearchActivity : ComponentActivity() {
         }
     }
 
-    private fun createWeb() = WebView(this).apply {
+    private fun createWeb(): WebView = WebView(this).apply {
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         enableDebugging()
