@@ -2,21 +2,6 @@
 
 package dev.app.circlesearch
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.alpha
 import android.app.role.RoleManager
 import android.content.ComponentName
 import android.content.Intent
@@ -62,21 +47,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        checkSetup()
+        ready = isSetUp()
     }
 
     private var ready by mutableStateOf(false)
 
-    private var assistant by mutableStateOf(false)
-    private var accessibility by mutableStateOf(false)
-
     // Either entry point is enough
-    private fun checkSetup() {
-        assistant = getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_ASSISTANT)
+    private fun isSetUp(): Boolean {
+        if (getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_ASSISTANT)) return true
         val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
         val service = ComponentName(this, CaptureService::class.java)
-        accessibility = enabled.orEmpty().split(':').any { ComponentName.unflattenFromString(it) == service }
-        ready = assistant || accessibility
+        return enabled.orEmpty().split(':').any { ComponentName.unflattenFromString(it) == service }
     }
 
     @Composable
@@ -97,79 +78,63 @@ class MainActivity : ComponentActivity() {
                     .padding(padding).padding(horizontal = 16.dp).padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)
             ) {
-                Card(
-                    Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-                ) {
-                    Text(stringResource(R.string.ready), Modifier.padding(20.dp), style = MaterialTheme.typography.titleLarge)
-                }
+                Header("Activation")
+                Link(0, "Accessibility service", Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                Link(1, "Default assistant", Settings.ACTION_VOICE_INPUT_SETTINGS)
+                Toggle(2, 3, "Bottom edge hold", state.edge) { on -> viewModel.update { it.copy(edge = on) } }
 
-                Header(stringResource(R.string.how_to_open))
-                Link(0, R.string.accessibility, accessibility, Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                Link(1, R.string.assistant, assistant, Settings.ACTION_VOICE_INPUT_SETTINGS)
-                Toggle(2, 3, stringResource(R.string.edge_hold), state.edge) { on -> viewModel.update { it.copy(edge = on) } }
+                Header("Floating button")
+                Toggle(0, 3, "Show button", state.button) { on -> viewModel.update { it.copy(button = on) } }
+                SliderItem(1, "Size", state.size, 40..80) { v -> viewModel.update { it.copy(size = v) } }
+                SliderItem(2, "Opacity", state.opacity, 20..100) { v -> viewModel.update { it.copy(opacity = v) } }
 
-                Header(stringResource(R.string.floating_button))
-                if (state.button) Box(Modifier.fillMaxWidth().height(96.dp), contentAlignment = Alignment.Center) {
-                    Surface(
-                        Modifier.size(state.size.dp).alpha(state.opacity / 100f),
-                        shape = CircleShape, color = MaterialTheme.colorScheme.primary
-                    ) { Icon(painterResource(R.drawable.ic_search), null, Modifier.padding(12.dp)) }
-                }
-                Toggle(0, 3, stringResource(R.string.show_button), state.button) { on -> viewModel.update { it.copy(button = on) } }
-                SliderItem(1, stringResource(R.string.size), state.size, 40..80) { v -> viewModel.update { it.copy(size = v) } }
-                SliderItem(2, stringResource(R.string.opacity), state.opacity, 20..100) { v -> viewModel.update { it.copy(opacity = v) } }
-
-                Header(stringResource(R.string.privacy))
-                Toggle(0, 2, stringResource(R.string.lens_detect), state.lens, stringResource(R.string.uploads)) { on ->
+                Header("Search")
+                Toggle(0, 3, "Upload screen for Lens detection", state.lens) { on ->
                     viewModel.update { it.copy(lens = on) }
                 }
-                Toggle(1, 2, stringResource(R.string.lens_translate), state.lensTranslate, stringResource(R.string.uploads)) { on ->
+                Toggle(1, 3, "Upload screen for Lens translation", state.lensTranslate) { on ->
                     viewModel.update { it.copy(lensTranslate = on) }
                 }
+                LanguageItem(2, 3, state.target) { code -> viewModel.update { it.copy(target = code) } }
 
-                Header(stringResource(R.string.language))
-                val device = stringResource(R.string.device_language)
-                val languages = remember(device) {
-                    listOf<Pair<String?, String>>(null to device) + TranslateLanguage.getAllLanguages()
-                        .map { it to Locale.forLanguageTag(it).displayName }.sortedBy { it.second }
-                }
-                PickerItem(0, stringResource(R.string.translate_to), languages, state.target) { code ->
-                    viewModel.update { it.copy(target = code) }
-                }
-                val scripts = listOf("Latin", "Chinese", "Japanese", "Korean", "Devanagari")
-                    .mapIndexed { index, name -> index to name }
-                PickerItem(1, stringResource(R.string.screen_text), scripts, state.script) { script ->
-                    viewModel.update { it.copy(script = script) }
+                Header("Text recognition")
+                val names = listOf("Latin", "Chinese", "Japanese", "Korean", "Devanagari")
+                names.forEachIndexed { index, name ->
+                    SegmentedListItem(
+                        selected = state.script == index,
+                        onClick = { viewModel.update { it.copy(script = index) } },
+                        shapes = ListItemDefaults.segmentedShapes(index, names.size),
+                        trailingContent = { RadioButton(selected = state.script == index, onClick = null) }
+                    ) { Text(name) }
                 }
             }
         }
     }
 
     @Composable
-    private fun <T> PickerItem(index: Int, title: String, options: List<Pair<T, String>>, selected: T, onPick: (T) -> Unit) {
+    private fun LanguageItem(index: Int, count: Int, target: String?, onPick: (String?) -> Unit) {
         var open by remember { mutableStateOf(false) }
-        var query by remember { mutableStateOf("") }
+        val languages = remember {
+            TranslateLanguage.getAllLanguages().map { it to Locale.forLanguageTag(it).displayName }
+                .sortedBy { it.second }
+        }
+        fun pick(code: String?) {
+            open = false
+            onPick(code)
+        }
         SegmentedListItem(
-            onClick = { query = ""; open = true },
-            shapes = ListItemDefaults.segmentedShapes(index, 2),
-            trailingContent = { Text(options.firstOrNull { it.first == selected }?.second.orEmpty()) }
-        ) { Text(title) }
-        if (open) ModalBottomSheet(onDismissRequest = { open = false }) {
-            OutlinedTextField(
-                query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                placeholder = { Text(stringResource(R.string.search)) }, singleLine = true
-            )
-            LazyColumn {
-                items(options.filter { it.second.contains(query, ignoreCase = true) }) { (value, name) ->
-                    ListItem(
-                        headlineContent = { Text(name) },
-                        trailingContent = { RadioButton(selected = value == selected, onClick = null) },
-                        modifier = Modifier.clickable { open = false; onPick(value) }
-                    )
+            onClick = { open = true },
+            shapes = ListItemDefaults.segmentedShapes(index, count),
+            trailingContent = {
+                Text(languages.firstOrNull { it.first == target }?.second ?: "Device language")
+                DropdownMenu(open, { open = false }) {
+                    DropdownMenuItem(text = { Text("Device language") }, onClick = { pick(null) })
+                    languages.forEach { (code, name) ->
+                        DropdownMenuItem(text = { Text(name) }, onClick = { pick(code) })
+                    }
                 }
             }
-        }
+        ) { Text("Translate to") }
     }
 
     @Composable
@@ -181,20 +146,18 @@ class MainActivity : ComponentActivity() {
     )
 
     @Composable
-    private fun Link(index: Int, title: Int, on: Boolean, action: String) = SegmentedListItem(
+    private fun Link(index: Int, title: String, action: String) = SegmentedListItem(
         onClick = { startActivity(Intent(action)) },
         shapes = ListItemDefaults.segmentedShapes(index, 3),
-        supportingContent = { Text(stringResource(if (on) R.string.on else R.string.off)) },
         trailingContent = { Icon(painterResource(R.drawable.ic_chevron), null) }
-    ) { Text(stringResource(title)) }
+    ) { Text(title) }
 
     @Composable
-    private fun Toggle(index: Int, count: Int, title: String, on: Boolean, note: String? = null, onChange: (Boolean) -> Unit) {
+    private fun Toggle(index: Int, count: Int, title: String, on: Boolean, onChange: (Boolean) -> Unit) {
         SegmentedListItem(
             checked = on,
             onCheckedChange = onChange,
             shapes = ListItemDefaults.segmentedShapes(index, count),
-            supportingContent = note?.let { { Text(it) } },
             trailingContent = {
                 Switch(
                     checked = on,

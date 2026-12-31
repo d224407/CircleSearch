@@ -2,9 +2,6 @@
 
 package dev.app.circlesearch
 
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Surface
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
 import android.content.*
@@ -236,26 +233,24 @@ class SearchActivity : ComponentActivity() {
             Modifier.fillMaxSize().onSizeChanged { width = it.width }
                 .padding(bottom = with(density) { bottom.toDp() }).clipToBounds()
         ) {
-            Surface(
-                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+            Row(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                     .offset { IntOffset(0, (Launch.barDrop(time) * unit).roundToInt()) }
                     .padding(horizontal = with(density) { (Launch.barInset(time) * unit).toDp() })
                     .padding(bottom = 8.dp),
-                shape = MaterialTheme.shapes.extraLarge,
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                shadowElevation = 6.dp
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    SearchField(screen, state.thumbnail, Modifier.fillMaxWidth())
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(
-                            onClick = { translateScreen(screen) }, shapes = ButtonDefaults.shapes(),
-                            enabled = state.canTranslate && !state.translating, modifier = Modifier.weight(1f)
-                        ) { Text(state.translateLabel, maxLines = 1) }
-                        TextButton(
-                            onClick = { searchSong() }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)
-                        ) { Text("Search song") }
-                    }
+                SearchField(screen, state.thumbnail, Modifier.weight(1f))
+                FilledTonalIconButton(onClick = { searchSong() }, shapes = IconButtonDefaults.shapes()) {
+                    Icon(painterResource(R.drawable.ic_music), "Search song")
+                }
+                FilledTonalIconButton(
+                    onClick = { translateScreen(screen) }, shapes = IconButtonDefaults.shapes(),
+                    enabled = state.canTranslate && !state.translating
+                ) {
+                    if (state.translating) LoadingIndicator()
+                    else Icon(painterResource(R.drawable.ic_translate), state.translateLabel)
                 }
             }
         }
@@ -269,15 +264,21 @@ class SearchActivity : ComponentActivity() {
             action()
         }
         Row(
-            Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween
+            Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.6f), Color.Transparent)))
+                .statusBarsPadding().padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            FilledTonalIconButton(onClick = { finish() }, shapes = IconButtonDefaults.shapes()) {
-                Icon(painterResource(R.drawable.ic_close), "Close")
+            IconButton(onClick = { finish() }, shapes = IconButtonDefaults.shapes()) {
+                Icon(painterResource(R.drawable.ic_close), "Close", tint = Color.White)
             }
+            Text(
+                stringResource(R.string.app_name), Modifier.weight(1f), color = Color.White,
+                textAlign = TextAlign.Center, style = MaterialTheme.typography.titleLarge
+            )
             Box {
-                FilledTonalIconButton(onClick = { menu = true }, shapes = IconButtonDefaults.shapes()) {
-                    Icon(painterResource(R.drawable.ic_more), "More")
+                IconButton(onClick = { menu = true }, shapes = IconButtonDefaults.shapes()) {
+                    Icon(painterResource(R.drawable.ic_more), "More", tint = Color.White)
                 }
                 DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem(
@@ -335,7 +336,7 @@ class SearchActivity : ComponentActivity() {
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         actions.forEach { (label, onClick) ->
-            AssistChip(onClick = onClick, label = { Text(label) })
+            FilledTonalButton(onClick = onClick, shapes = ButtonDefaults.shapes()) { Text(label) }
         }
     }
 

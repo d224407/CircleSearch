@@ -4,15 +4,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-### Changed
-- Search controls in a bottom dock; redesigned settings with searchable pickers
-
-### Fixed
-- Crashes on renderer loss and straight-line selections
-- Capture failures, rotation and activity recreation
-
-## [Unreleased]
-
 ### Added
 
 - Unit tests for the settings repository and view models
@@ -26,3 +17,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Search screen state is held in a view model
 - The capture service reads settings through the repository
 - Setup pages use Navigation 3
+
+### Fixed
+
+- Crashes on renderer loss and straight-line selections
+- Capture failures, rotation and activity recreation
