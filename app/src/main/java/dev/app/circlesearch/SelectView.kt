@@ -207,7 +207,8 @@ class SelectView(
             if (hit != null) rect.set(hit) else rect.inset(-120, -120)
         }
         path.reset()
-        if (rect.intersect(0, 0, bitmap.width, bitmap.height)) {
+        // A straight stroke has no area and would crash the crop
+        if (rect.intersect(0, 0, bitmap.width, bitmap.height) && rect.width() >= 8 && rect.height() >= 8) {
             selection = rect
             onRegion(rect)
         }
