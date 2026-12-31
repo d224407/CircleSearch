@@ -110,6 +110,7 @@ class SearchActivity : ComponentActivity() {
         DefaultSettingsRepository(getSharedPreferences("settings", MODE_PRIVATE))
     }
     private var webGeneration by mutableIntStateOf(0)
+    private var stamp = 0L
     private var lensObjects = false
     private var lensWords = false
     private lateinit var select: SelectView
@@ -130,13 +131,14 @@ class SearchActivity : ComponentActivity() {
         // Light status icons over the dimmed screenshot
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         super.onCreate(state)
-        val screen = BitmapFactory.decodeFile(File(cacheDir, "screen.png").path)
+        val file = File(cacheDir, "screen.png")
+        val screen = BitmapFactory.decodeFile(file.path)
+        stamp = file.lastModified()
         if (screen == null) {
             debugLog("No screenshot file, closing")
             return finish()
         }
         debugLog("Screenshot ${describe(screen)}")
-        File(cacheDir, "screen.png").delete()
         web = createWeb()
         setContent { AppTheme { SearchScreen(screen) } }
     }
@@ -779,6 +781,9 @@ class SearchActivity : ComponentActivity() {
         if (::web.isInitialized) web.destroy()
         ocr.close()
         scanner.close()
+        // Kept across recreation; a newer capture must survive
+        val file = File(cacheDir, "screen.png")
+        if (isFinishing && file.lastModified() == stamp) file.delete()
         super.onDestroy()
     }
 }
