@@ -2,6 +2,8 @@
 
 package dev.app.circlesearch
 
+import androidx.compose.runtime.key
+import androidx.compose.runtime.setValue
 import android.content.*
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -107,6 +109,7 @@ class SearchActivity : ComponentActivity() {
     private val settings by lazy {
         DefaultSettingsRepository(getSharedPreferences("settings", MODE_PRIVATE))
     }
+    private var webGeneration by mutableIntStateOf(0)
     private var lensObjects = false
     private var lensWords = false
     private lateinit var select: SelectView
@@ -198,7 +201,7 @@ class SearchActivity : ComponentActivity() {
                 }
                 // The WebView stays attached as the engine; the grid covers it
                 if (ui.webShown) Box(Modifier.fillMaxWidth().fillMaxHeight(0.65f).clipToBounds()) {
-                    AndroidView({ web }, Modifier.fillMaxSize())
+                    key(webGeneration) { AndroidView({ web }, Modifier.fillMaxSize()) }
                     if (!ui.browsing) Surface(Modifier.fillMaxSize(), color = colors.surfaceContainerLow) {
                         ui.results?.let { list ->
                             ResultList(list, Modifier.fillMaxSize()) { this@SearchActivity.view(it) }
@@ -408,8 +411,16 @@ class SearchActivity : ComponentActivity() {
             }
 
             override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                // Returning false would kill the app, so replace the dead view
+                (view.parent as? android.view.ViewGroup)?.removeView(view)
+                view.destroy()
+                web = createWeb()
+                webGeneration++
+                awaiting = false
+                readJob?.cancel()
+                viewModel.pageFailed(Failure("Page failed to load", Retry.RESULTS))
                 debugLog("WebView renderer gone, crashed=${detail.didCrash()}")
-                return super.onRenderProcessGone(view, detail)
+                return true
             }
 
             override fun onPageFinished(view: WebView, url: String) {
