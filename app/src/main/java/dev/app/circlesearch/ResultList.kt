@@ -163,6 +163,7 @@ const val PARSE_SCRIPT = """
     var head = a.querySelector('h3, [role="heading"]');
     var img = a.querySelector('img[alt]:not([alt=""])');
     var title = line(head && head.innerText) || line(a.getAttribute('aria-label')) ||
+      line(a.parentElement.getAttribute('aria-label')) ||
       line(a.innerText) || line(img && img.alt) || line(card.innerText);
     if (!title) return;
     // Redirect links without heading or thumbnail are sidebar duplicates
