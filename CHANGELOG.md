@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Details and original image in the preview
 - Image preview with search, share, copy link and more results
 - Options to keep the window and use full-height results
 - Unit tests for the settings repository and view models
