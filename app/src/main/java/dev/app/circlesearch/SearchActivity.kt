@@ -2,6 +2,9 @@
 
 package dev.app.circlesearch
 
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
 import android.app.ActivityManager
 import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
@@ -112,6 +115,7 @@ class SearchActivity : ComponentActivity() {
     }
     private var webGeneration by mutableIntStateOf(0)
     private var stamp = 0L
+    private var preview by mutableStateOf<Hit?>(null)
     private var lensObjects = false
     private var lensWords = false
     private lateinit var select: SelectView
@@ -189,6 +193,16 @@ class SearchActivity : ComponentActivity() {
         val idle = !ui.webShown && !ui.loading && actions.isEmpty() && ui.failure == null
         val density = LocalDensity.current
         val bottom = WindowInsets.ime.union(WindowInsets.navigationBars).getBottom(density)
+        preview?.let { hit ->
+            PreviewSheet(
+                hit = hit,
+                related = ui.results.orEmpty().filter { it.picture != null && it.url != hit.url },
+                onSelect = { preview = it },
+                onOpen = { preview = null; this@SearchActivity.view(it.url) },
+                onSearch = { searchThumbnail(it) },
+                onDismiss = { preview = null }
+            )
+        }
         BottomSheetScaffold(
             scaffoldState = rememberBottomSheetScaffoldState(sheet),
             sheetPeekHeight = if (idle) 0.dp else with(density) { (header + bottom).toDp() },
@@ -216,7 +230,10 @@ class SearchActivity : ComponentActivity() {
                     key(webGeneration) { AndroidView({ web }, Modifier.fillMaxSize()) }
                     if (!ui.browsing) Surface(Modifier.fillMaxSize(), color = colors.surfaceContainerLow) {
                         ui.results?.let { list ->
-                            ResultList(list, Modifier.fillMaxSize()) { this@SearchActivity.view(it) }
+                            ResultList(list, Modifier.fillMaxSize()) { hit ->
+                                preview = hit.takeIf { it.picture != null }
+                                if (hit.picture == null) this@SearchActivity.view(hit.url)
+                            }
                         }
                     }
                 }
@@ -670,6 +687,13 @@ class SearchActivity : ComponentActivity() {
                 }
                 viewModel.translationAvailable(select.words.isNotEmpty())
             }
+    }
+
+    // Only the thumbnail is on hand, so the new search uses that
+    private fun searchThumbnail(hit: Hit) {
+        val image = hit.picture?.asAndroidBitmap() ?: return
+        preview = null
+        analyze(image, Rect(0, 0, image.width, image.height))
     }
 
     private fun close() {

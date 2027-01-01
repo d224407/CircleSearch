@@ -253,7 +253,7 @@ suspend fun withThumbnails(hits: List<Hit>): List<Hit> = coroutineScope {
 
 // Fixed cell sizes keep the grid from reflowing while it scrolls
 @Composable
-fun ResultList(results: List<Hit>, modifier: Modifier, onOpen: (String) -> Unit) {
+fun ResultList(results: List<Hit>, modifier: Modifier, onOpen: (Hit) -> Unit) {
     LazyVerticalStaggeredGrid(
         columns = StaggeredGridCells.Fixed(2),
         modifier = modifier,
@@ -264,7 +264,7 @@ fun ResultList(results: List<Hit>, modifier: Modifier, onOpen: (String) -> Unit)
         items(
             results, key = { it.url },
             span = { if (it.picture == null) StaggeredGridItemSpan.FullLine else StaggeredGridItemSpan.SingleLane }
-        ) { HitCard(it) { onOpen(it.url) } }
+        ) { HitCard(it) { onOpen(it) } }
     }
 }
 
