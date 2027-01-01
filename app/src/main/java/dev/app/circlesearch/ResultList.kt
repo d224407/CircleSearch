@@ -40,7 +40,9 @@ import java.net.URL
 data class Hit(
     val title: String, val url: String, val image: String, val price: String,
     val icon: String, val source: String, val meta: String, val about: String,
-    val picture: ImageBitmap? = null, val favicon: ImageBitmap? = null
+    val picture: ImageBitmap? = null, val favicon: ImageBitmap? = null,
+    // Original image and its "width x height", when the page lists them
+    val full: String = "", val size: String = ""
 )
 
 // Reads the rendered page by structure, not by Google's class names
@@ -106,6 +108,14 @@ const val PARSE_SCRIPT = """
     return (text || '').trim().split('\n')[0];
   }
   var seen = {}, out = [];
+  var originals = {};
+  document.querySelectorAll('a[href*="/imgres?"]').forEach(function (a) {
+    try {
+      var q = new URL(a.getAttribute('href'), location.href).searchParams;
+      var w = q.get('w'), h = q.get('h');
+      originals[new URL(q.get('imgrefurl')).href] = { full: q.get('imgurl') || '', size: w && h ? w + ' x ' + h : '' };
+    } catch (e) {}
+  });
   var priced = /^([₫$€£¥₩₹]\s?\d[\d.,]*|\d[\d.,]*\s?[₫€đ])\*?$/;
   // Shopping products carry no link, so they open as a search for that item
   document.querySelectorAll('[data-pid][data-cid]').forEach(function (card) {
@@ -189,7 +199,8 @@ const val PARSE_SCRIPT = """
     }
     out.push({
       title: title, url: url, image: image, price: price,
-      icon: icon, source: name, meta: meta, about: about
+      icon: icon, source: name, meta: meta, about: about,
+      full: (originals[url] || {}).full || '', size: (originals[url] || {}).size || ''
     });
   });
   return JSON.stringify(out.slice(0, 300));
@@ -225,7 +236,8 @@ fun parseResults(value: String): List<Hit> = runCatching {
         fun text(key: String) = item.getString(key)
         Hit(
             text("title"), text("url"), text("image"), text("price"),
-            text("icon"), text("source"), text("meta"), text("about")
+            text("icon"), text("source"), text("meta"), text("about"),
+            full = item.optString("full"), size = item.optString("size")
         )
     }
 }.getOrDefault(emptyList())
@@ -251,6 +263,24 @@ suspend fun withThumbnails(hits: List<Hit>): List<Hit> = coroutineScope {
         }
     }.awaitAll()
 }
+
+// Downsampled so a huge original cannot exhaust memory
+fun originalImage(source: String): ImageBitmap? = runCatching {
+    if (!source.startsWith("https:")) return@runCatching null
+    val bytes = URL(source).openConnection().run {
+        connectTimeout = 5_000
+        readTimeout = 5_000
+        if (contentLengthLong > 15_000_000) return@runCatching null
+        getInputStream().use { it.readBytes() }
+    }
+    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+    var sample = 1
+    while (maxOf(options.outWidth, options.outHeight) / sample > 2048) sample *= 2
+    options.inSampleSize = sample
+    options.inJustDecodeBounds = false
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap()
+}.getOrNull()
 
 // Fixed cell sizes keep the grid from reflowing while it scrolls
 @Composable

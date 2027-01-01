@@ -199,7 +199,7 @@ class SearchActivity : ComponentActivity() {
                 related = ui.results.orEmpty().filter { it.picture != null && it.url != hit.url },
                 onSelect = { preview = it },
                 onOpen = { preview = null; this@SearchActivity.view(it.url) },
-                onSearch = { searchThumbnail(it) },
+                onSearch = { searchPreview(it) },
                 onDismiss = { preview = null }
             )
         }
@@ -689,9 +689,8 @@ class SearchActivity : ComponentActivity() {
             }
     }
 
-    // Only the thumbnail is on hand, so the new search uses that
-    private fun searchThumbnail(hit: Hit) {
-        val image = hit.picture?.asAndroidBitmap() ?: return
+    private fun searchPreview(picture: ImageBitmap) {
+        val image = picture.asAndroidBitmap()
         preview = null
         analyze(image, Rect(0, 0, image.width, image.height))
     }
