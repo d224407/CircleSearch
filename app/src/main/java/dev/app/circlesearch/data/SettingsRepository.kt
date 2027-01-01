@@ -14,7 +14,9 @@ data class UserSettings(
     val lensTranslate: Boolean = false,
     // Null follows the device language
     val target: String? = null,
-    val script: Int = 0
+    val script: Int = 0,
+    val keepOpen: Boolean = false,
+    val fullResults: Boolean = false
 )
 
 interface SettingsRepository {
@@ -58,6 +60,8 @@ class DefaultSettingsRepository(private val prefs: SharedPreferences) : Settings
             if (new.lens != old.lens) putBoolean("lens", new.lens)
             if (new.lensTranslate != old.lensTranslate) putBoolean("lensTranslate", new.lensTranslate)
             if (new.target != old.target) putString("target", new.target)
+            if (new.keepOpen != old.keepOpen) putBoolean("keepOpen", new.keepOpen)
+            if (new.fullResults != old.fullResults) putBoolean("fullResults", new.fullResults)
             if (new.script != old.script) putInt("script", new.script)
         }.apply()
         state.value = new
@@ -73,7 +77,9 @@ class DefaultSettingsRepository(private val prefs: SharedPreferences) : Settings
             lens = prefs.getBoolean("lens", defaults.lens),
             lensTranslate = prefs.getBoolean("lensTranslate", defaults.lensTranslate),
             target = prefs.getString("target", defaults.target),
-            script = prefs.getInt("script", defaults.script)
+            script = prefs.getInt("script", defaults.script),
+            keepOpen = prefs.getBoolean("keepOpen", defaults.keepOpen),
+            fullResults = prefs.getBoolean("fullResults", defaults.fullResults)
         )
     }
 }

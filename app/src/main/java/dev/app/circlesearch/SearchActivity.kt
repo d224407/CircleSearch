@@ -2,6 +2,7 @@
 
 package dev.app.circlesearch
 
+import android.app.ActivityManager
 import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
 import android.content.*
@@ -159,6 +160,13 @@ class SearchActivity : ComponentActivity() {
                 if (settings.settings.value.lensTranslate) viewModel.translationAvailable(true)
             }
         }
+        val options = settings.settings.value
+        LaunchedEffect(Unit) {
+            // The manifest hides the task; list it so a kept window can be reopened
+            if (options.keepOpen) getSystemService(ActivityManager::class.java).appTasks
+                .firstOrNull { it.taskInfo.taskId == taskId }?.setExcludeFromRecents(false)
+        }
+        BackHandler(options.keepOpen) { close() }
         val sheet = rememberBottomSheetState(
             initialValue = SheetValue.PartiallyExpanded,
             enabledValues = setOf(SheetValue.PartiallyExpanded, SheetValue.Expanded)
@@ -189,6 +197,7 @@ class SearchActivity : ComponentActivity() {
             sheetContent = {
                 Column(
                     Modifier.fillMaxWidth().onSizeChanged { header = it.height }
+                        .then(if (options.fullResults && sheet.targetValue == SheetValue.Expanded) Modifier.statusBarsPadding() else Modifier)
                         .padding(horizontal = 16.dp).padding(bottom = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -202,7 +211,8 @@ class SearchActivity : ComponentActivity() {
                     if (ui.loading || ui.parsing) ContainedLoadingIndicator()
                 }
                 // The WebView stays attached as the engine; the grid covers it
-                if (ui.webShown) Box(Modifier.fillMaxWidth().fillMaxHeight(0.65f).clipToBounds()) {
+                val height = if (options.fullResults) Modifier.weight(1f) else Modifier.fillMaxHeight(0.65f)
+                if (ui.webShown) Box(Modifier.fillMaxWidth().then(height).clipToBounds()) {
                     key(webGeneration) { AndroidView({ web }, Modifier.fillMaxSize()) }
                     if (!ui.browsing) Surface(Modifier.fillMaxSize(), color = colors.surfaceContainerLow) {
                         ui.results?.let { list ->
@@ -269,7 +279,7 @@ class SearchActivity : ComponentActivity() {
                 .statusBarsPadding().padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = { finish() }, shapes = IconButtonDefaults.shapes()) {
+            IconButton(onClick = { close() }, shapes = IconButtonDefaults.shapes()) {
                 Icon(painterResource(R.drawable.ic_close), "Close", tint = Color.White)
             }
             Text(
@@ -660,6 +670,10 @@ class SearchActivity : ComponentActivity() {
                 }
                 viewModel.translationAvailable(select.words.isNotEmpty())
             }
+    }
+
+    private fun close() {
+        if (settings.settings.value.keepOpen) moveTaskToBack(true) else finish()
     }
 
     private fun analyze(screen: Bitmap, r: Rect) {

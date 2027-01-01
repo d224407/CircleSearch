@@ -97,6 +97,14 @@ class MainActivity : ComponentActivity() {
                 }
                 LanguageItem(2, 3, state.target) { code -> viewModel.update { it.copy(target = code) } }
 
+                Header(stringResource(R.string.advanced))
+                Toggle(0, 2, stringResource(R.string.keep_open), state.keepOpen) { on ->
+                    viewModel.update { it.copy(keepOpen = on) }
+                }
+                Toggle(1, 2, stringResource(R.string.full_results), state.fullResults) { on ->
+                    viewModel.update { it.copy(fullResults = on) }
+                }
+
                 Header("Text recognition")
                 val names = listOf("Latin", "Chinese", "Japanese", "Korean", "Devanagari")
                 names.forEachIndexed { index, name ->
