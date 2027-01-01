@@ -164,7 +164,7 @@ class SearchActivity : ComponentActivity() {
                 if (settings.settings.value.lensTranslate) viewModel.translationAvailable(true)
             }
         }
-        val options = settings.settings.value
+        val options by settings.settings.collectAsStateWithLifecycle()
         LaunchedEffect(Unit) {
             // The manifest hides the task; list it so a kept window can be reopened
             if (options.keepOpen) getSystemService(ActivityManager::class.java).appTasks
