@@ -21,7 +21,6 @@ jobs:
       - uses: actions/upload-artifact@v7
         with: { name: CircleSearch-debug, path: app/build/outputs/apk/debug/*.apk }
   release:
-    needs: debug
     runs-on: ubuntu-latest
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
@@ -39,6 +38,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          gradle testDebugUnitTest lintDebug
           gradle assembleRelease \
             -Pandroid.injected.signing.store.file="$RUNNER_TEMP/release.jks" \
             -Pandroid.injected.signing.store.password="$STORE_PASSWORD" \
