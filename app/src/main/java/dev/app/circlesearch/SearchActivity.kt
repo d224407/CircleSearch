@@ -168,7 +168,7 @@ class SearchActivity : ComponentActivity() {
         LaunchedEffect(Unit) {
             // The manifest hides the task; list it so a kept window can be reopened
             if (options.keepOpen) getSystemService(ActivityManager::class.java).appTasks
-                .firstOrNull { it.taskInfo.taskId == taskId }?.setExcludeFromRecents(false)
+                .firstOrNull { it.taskInfo?.taskId == taskId }?.setExcludeFromRecents(false)
         }
         BackHandler(options.keepOpen) { close() }
         val sheet = rememberBottomSheetState(
