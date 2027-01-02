@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- SafeSearch modes (Google default, Filter, Off), also in the search menu
 - Result options: sections, order, site icons, details, columns, default Lens tab and SafeSearch
 - Theme choice and pure black dark theme
 - Details and original image in the preview

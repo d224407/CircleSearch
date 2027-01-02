@@ -125,15 +125,18 @@ class MainActivity : ComponentActivity() {
                     Option(R.string.web_results, state.webResults) { s, on -> s.copy(webResults = on) },
                     Option(R.string.web_first, state.webFirst) { s, on -> s.copy(webFirst = on) },
                     Option(R.string.site_icons, state.siteIcons) { s, on -> s.copy(siteIcons = on) },
-                    Option(R.string.details, state.details) { s, on -> s.copy(details = on) },
-                    Option(R.string.safe_search, state.safeSearch) { s, on -> s.copy(safeSearch = on) }
+                    Option(R.string.details, state.details) { s, on -> s.copy(details = on) }
                 )
-                val count = switches.size + 2
+                val count = switches.size + 3
                 switches.forEachIndexed { index, option ->
                     Toggle(index, count, stringResource(option.title), option.on) { on ->
                         viewModel.update { option.set(it, on) }
                     }
                 }
+                PickItem(
+                    count - 3, count, stringResource(R.string.safe_search),
+                    stringArrayResource(R.array.safe_search_modes).toList(), state.safeSearch
+                ) { i -> viewModel.update { it.copy(safeSearch = i) } }
                 PickItem(
                     count - 2, count, stringResource(R.string.columns), listOf("2", "3"), state.columns - 2
                 ) { i -> viewModel.update { it.copy(columns = i + 2) } }

@@ -43,6 +43,13 @@ class DefaultSettingsRepositoryTest {
     }
 
     @Test
+    fun oldSafeSearchSwitchBecomesFilter() {
+        val prefs = FakeSharedPreferences(mutableMapOf("safeSearch" to true))
+
+        assertEquals(1, DefaultSettingsRepository(prefs).settings.value.safeSearch)
+    }
+
+    @Test
     fun updateWritesOnlyChangedKeys() {
         val prefs = FakeSharedPreferences()
         val repository = DefaultSettingsRepository(prefs)

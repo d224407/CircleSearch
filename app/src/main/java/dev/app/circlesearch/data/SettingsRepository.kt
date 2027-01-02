@@ -29,7 +29,8 @@ data class UserSettings(
     val columns: Int = 2,
     // Index into the Lens tabs: All, Visual, Exact, AI Mode
     val lensTab: Int = 0,
-    val safeSearch: Boolean = false
+    // 0 leaves it to Google, 1 filters, 2 turns it off
+    val safeSearch: Int = 0
 )
 
 interface SettingsRepository {
@@ -83,13 +84,16 @@ class DefaultSettingsRepository(private val prefs: SharedPreferences) : Settings
             if (new.webFirst != old.webFirst) putBoolean("webFirst", new.webFirst)
             if (new.siteIcons != old.siteIcons) putBoolean("siteIcons", new.siteIcons)
             if (new.details != old.details) putBoolean("details", new.details)
-            if (new.safeSearch != old.safeSearch) putBoolean("safeSearch", new.safeSearch)
+            if (new.safeSearch != old.safeSearch) putInt("safeMode", new.safeSearch)
             if (new.theme != old.theme) putInt("theme", new.theme)
             if (new.columns != old.columns) putInt("columns", new.columns)
             if (new.lensTab != old.lensTab) putInt("lensTab", new.lensTab)
         }.apply()
         state.value = new
     }
+
+    // 4.5 stored an on/off switch
+    private fun legacySafeSearch() = if (prefs.getBoolean("safeSearch", false)) 1 else 0
 
     private fun read(): UserSettings {
         val defaults = UserSettings()
@@ -111,7 +115,7 @@ class DefaultSettingsRepository(private val prefs: SharedPreferences) : Settings
             webFirst = prefs.getBoolean("webFirst", defaults.webFirst),
             siteIcons = prefs.getBoolean("siteIcons", defaults.siteIcons),
             details = prefs.getBoolean("details", defaults.details),
-            safeSearch = prefs.getBoolean("safeSearch", defaults.safeSearch),
+            safeSearch = prefs.getInt("safeMode", legacySafeSearch()),
             theme = prefs.getInt("theme", defaults.theme),
             columns = prefs.getInt("columns", defaults.columns),
             lensTab = prefs.getInt("lensTab", defaults.lensTab)

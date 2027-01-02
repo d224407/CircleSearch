@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.graphics.Color
@@ -95,6 +96,7 @@ import kotlin.math.roundToInt
 
 private const val AI_MODE = "udm=50"
 private val LENS_TABS = listOf("udm=44", "udm=48", AI_MODE)
+private val SAFE_VALUES = listOf("active", "off")
 
 class SearchActivity : ComponentActivity() {
     private val ocr by lazy {
@@ -321,6 +323,16 @@ class SearchActivity : ComponentActivity() {
                         onClick = { pick { translateScreen(screen) } }
                     )
                     DropdownMenuItem(text = { Text("Search song") }, onClick = { pick { searchSong() } })
+                    val safeMode = settings.settings.collectAsStateWithLifecycle().value.safeSearch
+                    stringArrayResource(R.array.safe_search_modes).forEachIndexed { mode, name ->
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.safe_search_mode, name)) },
+                            trailingIcon = {
+                                if (mode == safeMode) Icon(painterResource(R.drawable.ic_check), null)
+                            },
+                            onClick = { pick { setSafeSearch(mode) } }
+                        )
+                    }
                     DropdownMenuItem(text = { Text("Settings") }, onClick = {
                         pick {
                             startActivity(Intent(this@SearchActivity, MainActivity::class.java))
@@ -498,7 +510,7 @@ class SearchActivity : ComponentActivity() {
 
     // The page is loaded behind the grid, then parsed
     private fun load(target: String) {
-        val url = if (settings.settings.value.safeSearch) safe(target) else target
+        val url = withSafeSearch(target)
         debugLog("Load: $url")
         verifying = false
         readJob?.cancel()
@@ -518,10 +530,21 @@ class SearchActivity : ComponentActivity() {
         }
     }
 
-    private fun safe(url: String): String {
+    // Replaces any earlier value, so a changed mode also applies to the current page
+    private fun withSafeSearch(url: String): String {
         val uri = Uri.parse(url)
-        return if (uri.getQueryParameter("safe") != null) url
-        else uri.buildUpon().appendQueryParameter("safe", "active").build().toString()
+        val target = uri.buildUpon().clearQuery()
+        uri.queryParameterNames.filter { it != "safe" }.forEach { name ->
+            uri.getQueryParameters(name).forEach { target.appendQueryParameter(name, it) }
+        }
+        SAFE_VALUES.getOrNull(settings.settings.value.safeSearch - 1)
+            ?.let { target.appendQueryParameter("safe", it) }
+        return target.build().toString()
+    }
+
+    private fun setSafeSearch(mode: Int) {
+        settings.update { it.copy(safeSearch = mode) }
+        ui.pageUrl?.let { load(it) }
     }
 
     private fun browse(url: String) {
