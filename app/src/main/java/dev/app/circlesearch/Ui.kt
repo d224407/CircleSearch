@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
@@ -18,16 +19,24 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 
 @Composable
-fun AppTheme(content: @Composable () -> Unit) {
+fun AppTheme(theme: Int = 0, black: Boolean = false, content: @Composable () -> Unit) {
     val context = LocalContext.current
-    val dark = isSystemInDarkTheme()
-    val colors = when {
+    val dark = isDark(theme)
+    val scheme = when {
         Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         dark -> darkColorScheme()
         else -> lightColorScheme()
     }
+    // Pure black saves power on OLED screens; cards keep their own tone
+    val colors = if (dark && black) scheme.copy(
+        background = Color.Black, surface = Color.Black,
+        surfaceContainerLow = Color.Black, surfaceContainer = Color.Black
+    ) else scheme
     MaterialExpressiveTheme(colorScheme = colors, content = content)
 }
+
+@Composable
+fun isDark(theme: Int) = if (theme == 0) isSystemInDarkTheme() else theme == 2
 
 @Composable
 fun SearchButton() {

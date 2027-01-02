@@ -16,7 +16,20 @@ data class UserSettings(
     val target: String? = null,
     val script: Int = 0,
     val keepOpen: Boolean = false,
-    val fullResults: Boolean = false
+    val fullResults: Boolean = false,
+    // 0 follows the system, 1 light, 2 dark
+    val theme: Int = 0,
+    val black: Boolean = false,
+    val aiOverview: Boolean = true,
+    val visualMatches: Boolean = true,
+    val webResults: Boolean = true,
+    val webFirst: Boolean = false,
+    val siteIcons: Boolean = true,
+    val details: Boolean = true,
+    val columns: Int = 2,
+    // Index into the Lens tabs: All, Visual, Exact, AI Mode
+    val lensTab: Int = 0,
+    val safeSearch: Boolean = false
 )
 
 interface SettingsRepository {
@@ -63,6 +76,17 @@ class DefaultSettingsRepository(private val prefs: SharedPreferences) : Settings
             if (new.keepOpen != old.keepOpen) putBoolean("keepOpen", new.keepOpen)
             if (new.fullResults != old.fullResults) putBoolean("fullResults", new.fullResults)
             if (new.script != old.script) putInt("script", new.script)
+            if (new.black != old.black) putBoolean("black", new.black)
+            if (new.aiOverview != old.aiOverview) putBoolean("aiOverview", new.aiOverview)
+            if (new.visualMatches != old.visualMatches) putBoolean("visualMatches", new.visualMatches)
+            if (new.webResults != old.webResults) putBoolean("webResults", new.webResults)
+            if (new.webFirst != old.webFirst) putBoolean("webFirst", new.webFirst)
+            if (new.siteIcons != old.siteIcons) putBoolean("siteIcons", new.siteIcons)
+            if (new.details != old.details) putBoolean("details", new.details)
+            if (new.safeSearch != old.safeSearch) putBoolean("safeSearch", new.safeSearch)
+            if (new.theme != old.theme) putInt("theme", new.theme)
+            if (new.columns != old.columns) putInt("columns", new.columns)
+            if (new.lensTab != old.lensTab) putInt("lensTab", new.lensTab)
         }.apply()
         state.value = new
     }
@@ -79,7 +103,18 @@ class DefaultSettingsRepository(private val prefs: SharedPreferences) : Settings
             target = prefs.getString("target", defaults.target),
             script = prefs.getInt("script", defaults.script),
             keepOpen = prefs.getBoolean("keepOpen", defaults.keepOpen),
-            fullResults = prefs.getBoolean("fullResults", defaults.fullResults)
+            fullResults = prefs.getBoolean("fullResults", defaults.fullResults),
+            black = prefs.getBoolean("black", defaults.black),
+            aiOverview = prefs.getBoolean("aiOverview", defaults.aiOverview),
+            visualMatches = prefs.getBoolean("visualMatches", defaults.visualMatches),
+            webResults = prefs.getBoolean("webResults", defaults.webResults),
+            webFirst = prefs.getBoolean("webFirst", defaults.webFirst),
+            siteIcons = prefs.getBoolean("siteIcons", defaults.siteIcons),
+            details = prefs.getBoolean("details", defaults.details),
+            safeSearch = prefs.getBoolean("safeSearch", defaults.safeSearch),
+            theme = prefs.getInt("theme", defaults.theme),
+            columns = prefs.getInt("columns", defaults.columns),
+            lensTab = prefs.getInt("lensTab", defaults.lensTab)
         )
     }
 }

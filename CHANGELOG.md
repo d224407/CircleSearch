@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Result options: sections, order, site icons, details, columns, default Lens tab and SafeSearch
+- Theme choice and pure black dark theme
 - Details and original image in the preview
 - Image preview with search, share, copy link and more results
 - Options to keep the window and use full-height results

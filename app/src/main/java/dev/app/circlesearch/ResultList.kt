@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import dev.app.circlesearch.data.UserSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -411,24 +412,44 @@ fun originalImage(source: String): ImageBitmap? = runCatching {
 
 // Visual matches as a grid, then web results as full rows, in the order Google sends them
 @Composable
-fun ResultList(results: List<Hit>, answer: String, modifier: Modifier, onOpen: (Hit) -> Unit, onLink: (String) -> Unit) {
-    val (web, visual) = results.partition { it.web }
+fun ResultList(
+    results: List<Hit>, answer: String, options: UserSettings, modifier: Modifier,
+    onOpen: (Hit) -> Unit, onLink: (String) -> Unit
+) {
+    val (webHits, visualHits) = results.partition { it.web }
+    val web = if (options.webResults) webHits else emptyList()
+    val visual = if (options.visualMatches) visualHits else emptyList()
     LazyVerticalStaggeredGrid(
-        columns = StaggeredGridCells.Fixed(2),
+        columns = StaggeredGridCells.Fixed(options.columns),
         modifier = modifier,
         contentPadding = PaddingValues(12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalItemSpacing = 8.dp
     ) {
-        if (answer.isNotEmpty()) item(key = "answer", span = StaggeredGridItemSpan.FullLine) { AnswerCard(answer) }
-        if (visual.isNotEmpty()) header("visual", R.string.visual_matches)
-        items(
-            visual, key = { it.url },
-            span = { if (it.image.isEmpty()) StaggeredGridItemSpan.FullLine else StaggeredGridItemSpan.SingleLane }
-        ) { VisualCard(it) { onOpen(it) } }
-        if (web.isNotEmpty()) header("web", R.string.web_results)
-        items(web, key = { it.url }, span = { StaggeredGridItemSpan.FullLine }) {
-            WebCard(it, { onLink(it.url) }, onLink)
+        if (options.aiOverview && answer.isNotEmpty()) {
+            item(key = "answer", span = StaggeredGridItemSpan.FullLine) { AnswerCard(answer) }
+        }
+        fun visualMatches() {
+            if (visual.isEmpty()) return
+            header("visual", R.string.visual_matches)
+            items(
+                visual, key = { it.url },
+                span = { if (it.image.isEmpty()) StaggeredGridItemSpan.FullLine else StaggeredGridItemSpan.SingleLane }
+            ) { VisualCard(it, options) { onOpen(it) } }
+        }
+        fun webResults() {
+            if (web.isEmpty()) return
+            header("web", R.string.web_results)
+            items(web, key = { it.url }, span = { StaggeredGridItemSpan.FullLine }) {
+                WebCard(it, options, { onLink(it.url) }, onLink)
+            }
+        }
+        if (options.webFirst) {
+            webResults()
+            visualMatches()
+        } else {
+            visualMatches()
+            webResults()
         }
     }
 }
@@ -462,10 +483,10 @@ private fun AnswerCard(answer: String) {
 
 // Favicon in a circle, site name and, for web results, the address under it
 @Composable
-private fun SiteRow(hit: Hit, address: Boolean) = Row(
+private fun SiteRow(hit: Hit, icon: Boolean, address: Boolean) = Row(
     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
 ) {
-    rememberPicture(hit.icon)?.let {
+    (if (icon) rememberPicture(hit.icon) else null)?.let {
         Image(it, null, Modifier.size(if (address) 28.dp else 16.dp).clip(CircleShape))
     }
     Column {
@@ -490,7 +511,7 @@ private fun Details(hit: Hit) {
 }
 
 @Composable
-private fun VisualCard(hit: Hit, onClick: () -> Unit) = Card(
+private fun VisualCard(hit: Hit, options: UserSettings, onClick: () -> Unit) = Card(
     onClick = onClick,
     modifier = Modifier.fillMaxWidth(),
     shape = MaterialTheme.shapes.largeIncreased
@@ -506,11 +527,11 @@ private fun VisualCard(hit: Hit, onClick: () -> Unit) = Card(
         }
     }
     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        SiteRow(hit, address = false)
+        SiteRow(hit, options.siteIcons, address = false)
         Text(hit.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmallEmphasized)
         if (hit.image.isEmpty() && hit.price.isNotEmpty()) Text(hit.price, style = MaterialTheme.typography.labelLarge)
-        Details(hit)
-        if (hit.about.isNotEmpty()) Text(
+        if (options.details) Details(hit)
+        if (options.details && hit.about.isNotEmpty()) Text(
             hit.about, maxLines = 3, overflow = TextOverflow.Ellipsis,
             color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall
         )
@@ -518,19 +539,19 @@ private fun VisualCard(hit: Hit, onClick: () -> Unit) = Card(
 }
 
 @Composable
-private fun WebCard(hit: Hit, onClick: () -> Unit, onLink: (String) -> Unit) = Card(
+private fun WebCard(hit: Hit, options: UserSettings, onClick: () -> Unit, onLink: (String) -> Unit) = Card(
     onClick = onClick,
     modifier = Modifier.fillMaxWidth(),
     shape = MaterialTheme.shapes.largeIncreased
 ) {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        SiteRow(hit, address = true)
+        SiteRow(hit, options.siteIcons, address = true)
         Text(
             hit.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
             color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium
         )
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (hit.about.isNotEmpty()) Text(
+            if (options.details && hit.about.isNotEmpty()) Text(
                 hit.about, Modifier.weight(1f), maxLines = 4, overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodyMedium
             )
@@ -540,7 +561,7 @@ private fun WebCard(hit: Hit, onClick: () -> Unit, onLink: (String) -> Unit) = C
             }
         }
         if (hit.price.isNotEmpty()) Text(hit.price, style = MaterialTheme.typography.labelLarge)
-        Details(hit)
+        if (options.details) Details(hit)
         hit.links.forEach {
             TextButton(onClick = { onLink(it.url) }) { Text(it.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }

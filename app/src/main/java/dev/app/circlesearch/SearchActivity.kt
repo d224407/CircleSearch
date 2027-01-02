@@ -94,6 +94,7 @@ import kotlin.concurrent.thread
 import kotlin.math.roundToInt
 
 private const val AI_MODE = "udm=50"
+private val LENS_TABS = listOf("udm=44", "udm=48", AI_MODE)
 
 class SearchActivity : ComponentActivity() {
     private val ocr by lazy {
@@ -146,7 +147,10 @@ class SearchActivity : ComponentActivity() {
         }
         debugLog("Screenshot ${describe(screen)}")
         web = createWeb()
-        setContent { AppTheme { SearchScreen(screen) } }
+        setContent {
+            val options by settings.settings.collectAsStateWithLifecycle()
+            AppTheme(options.theme, options.black) { SearchScreen(screen) }
+        }
     }
 
     @Composable
@@ -231,7 +235,7 @@ class SearchActivity : ComponentActivity() {
                     if (!ui.browsing) Surface(Modifier.fillMaxSize(), color = colors.surfaceContainerLow) {
                         ui.results?.let { list ->
                             ResultList(
-                                list, ui.answer, Modifier.fillMaxSize(),
+                                list, ui.answer, options, Modifier.fillMaxSize(),
                                 onOpen = { hit ->
                                     preview = hit.takeIf { it.image.isNotEmpty() }
                                     if (hit.image.isEmpty()) this@SearchActivity.view(hit.url)
@@ -493,7 +497,8 @@ class SearchActivity : ComponentActivity() {
     }
 
     // The page is loaded behind the grid, then parsed
-    private fun load(url: String) {
+    private fun load(target: String) {
+        val url = if (settings.settings.value.safeSearch) safe(target) else target
         debugLog("Load: $url")
         verifying = false
         readJob?.cancel()
@@ -513,6 +518,12 @@ class SearchActivity : ComponentActivity() {
         }
     }
 
+    private fun safe(url: String): String {
+        val uri = Uri.parse(url)
+        return if (uri.getQueryParameter("safe") != null) url
+        else uri.buildUpon().appendQueryParameter("safe", "active").build().toString()
+    }
+
     private fun browse(url: String) {
         debugLog("Browse: $url")
         readJob?.cancel()
@@ -521,15 +532,19 @@ class SearchActivity : ComponentActivity() {
         web.loadUrl(url)
     }
 
-    // udm or tbm selects the result tab
     private fun openTab(param: String?) {
-        val uri = Uri.parse(ui.pageUrl ?: return)
+        load(withTab(ui.pageUrl ?: return, param))
+        viewModel.selectTab(param)
+    }
+
+    // udm or tbm selects the result tab
+    private fun withTab(url: String, param: String?): String {
+        val uri = Uri.parse(url)
         val target = uri.buildUpon().clearQuery()
         uri.queryParameterNames.filter { it != "udm" && it != "tbm" }
             .forEach { target.appendQueryParameter(it, uri.getQueryParameter(it)) }
         param?.let { target.appendQueryParameter(it.substringBefore('='), it.substringAfter('=')) }
-        load(target.build().toString())
-        viewModel.selectTab(param)
+        return target.build().toString()
     }
 
     private fun toggleWeb() {
@@ -690,7 +705,9 @@ class SearchActivity : ComponentActivity() {
             result.onSuccess {
                 viewModel.uploadFinished()
                 lensUrl = it
-                load(it)
+                // The upload answers with the All tab
+                val tab = LENS_TABS.getOrNull(settings.settings.value.lensTab - 1)
+                load(if (tab == null) it else withTab(it, tab))
             }.onFailure {
                 debugLog("Upload failed", it)
                 viewModel.uploadFinished(Failure(errorMessage(it), Retry.IMAGE))

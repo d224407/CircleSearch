@@ -32,6 +32,17 @@ class DefaultSettingsRepositoryTest {
     }
 
     @Test
+    fun resultOptionsAreRestored() {
+        val prefs = FakeSharedPreferences()
+
+        DefaultSettingsRepository(prefs).update { it.copy(columns = 3, webFirst = true) }
+        val settings = DefaultSettingsRepository(prefs).settings.value
+
+        assertEquals(3, settings.columns)
+        assertEquals(true, settings.webFirst)
+    }
+
+    @Test
     fun updateWritesOnlyChangedKeys() {
         val prefs = FakeSharedPreferences()
         val repository = DefaultSettingsRepository(prefs)

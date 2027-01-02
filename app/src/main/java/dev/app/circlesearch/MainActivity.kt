@@ -5,9 +5,11 @@ package dev.app.circlesearch
 import android.app.role.RoleManager
 import android.content.ComponentName
 import android.content.Intent
+import android.graphics.Color
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -19,12 +21,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import dev.app.circlesearch.data.DefaultSettingsRepository
+import dev.app.circlesearch.data.UserSettings
 import dev.app.circlesearch.ui.settings.SettingsViewModel
 import com.google.mlkit.nl.translate.TranslateLanguage
 import java.util.Locale
@@ -42,7 +46,16 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(state: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(state)
-        setContent { AppTheme { if (ready) SettingsScreen() else SetupScreen() } }
+        setContent {
+            val options by viewModel.uiState.collectAsStateWithLifecycle()
+            // Keeps the system bar icons readable when the theme differs from the system
+            val dark = isDark(options.theme)
+            LaunchedEffect(dark) {
+                val bars = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark }
+                enableEdgeToEdge(bars, bars)
+            }
+            AppTheme(options.theme, options.black) { if (ready) SettingsScreen() else SetupScreen() }
+        }
     }
 
     override fun onResume() {
@@ -105,6 +118,39 @@ class MainActivity : ComponentActivity() {
                     viewModel.update { it.copy(fullResults = on) }
                 }
 
+                Header(stringResource(R.string.results))
+                val switches = listOf(
+                    Option(R.string.ai_overview, state.aiOverview) { s, on -> s.copy(aiOverview = on) },
+                    Option(R.string.visual_matches, state.visualMatches) { s, on -> s.copy(visualMatches = on) },
+                    Option(R.string.web_results, state.webResults) { s, on -> s.copy(webResults = on) },
+                    Option(R.string.web_first, state.webFirst) { s, on -> s.copy(webFirst = on) },
+                    Option(R.string.site_icons, state.siteIcons) { s, on -> s.copy(siteIcons = on) },
+                    Option(R.string.details, state.details) { s, on -> s.copy(details = on) },
+                    Option(R.string.safe_search, state.safeSearch) { s, on -> s.copy(safeSearch = on) }
+                )
+                val count = switches.size + 2
+                switches.forEachIndexed { index, option ->
+                    Toggle(index, count, stringResource(option.title), option.on) { on ->
+                        viewModel.update { option.set(it, on) }
+                    }
+                }
+                PickItem(
+                    count - 2, count, stringResource(R.string.columns), listOf("2", "3"), state.columns - 2
+                ) { i -> viewModel.update { it.copy(columns = i + 2) } }
+                PickItem(
+                    count - 1, count, stringResource(R.string.lens_tab),
+                    stringArrayResource(R.array.lens_tabs).toList(), state.lensTab
+                ) { i -> viewModel.update { it.copy(lensTab = i) } }
+
+                Header(stringResource(R.string.appearance))
+                PickItem(
+                    0, 2, stringResource(R.string.theme),
+                    stringArrayResource(R.array.themes).toList(), state.theme
+                ) { i -> viewModel.update { it.copy(theme = i) } }
+                Toggle(1, 2, stringResource(R.string.black), state.black) { on ->
+                    viewModel.update { it.copy(black = on) }
+                }
+
                 Header("Text recognition")
                 val names = listOf("Latin", "Chinese", "Japanese", "Korean", "Devanagari")
                 names.forEachIndexed { index, name ->
@@ -143,6 +189,30 @@ class MainActivity : ComponentActivity() {
                 }
             }
         ) { Text("Translate to") }
+    }
+
+    private class Option(val title: Int, val on: Boolean, val set: (UserSettings, Boolean) -> UserSettings)
+
+    @Composable
+    private fun PickItem(
+        index: Int, count: Int, title: String, options: List<String>, selected: Int, onPick: (Int) -> Unit
+    ) {
+        var open by remember { mutableStateOf(false) }
+        SegmentedListItem(
+            onClick = { open = true },
+            shapes = ListItemDefaults.segmentedShapes(index, count),
+            trailingContent = {
+                Text(options.getOrElse(selected) { options.first() })
+                DropdownMenu(open, { open = false }) {
+                    options.forEachIndexed { i, name ->
+                        DropdownMenuItem(text = { Text(name) }, onClick = {
+                            open = false
+                            onPick(i)
+                        })
+                    }
+                }
+            }
+        ) { Text(title) }
     }
 
     @Composable
