@@ -12,8 +12,8 @@ android {
         minSdk = 30
         targetSdk = 37
         ndk { abiFilters += "arm64-v8a" }
-        versionCode = 23
-        versionName = "4.4"
+        versionCode = 24
+        versionName = "4.5"
     }
     buildTypes {
         debug { applicationIdSuffix = ".debug" }
