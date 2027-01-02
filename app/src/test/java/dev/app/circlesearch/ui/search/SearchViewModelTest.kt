@@ -21,6 +21,16 @@ class SearchViewModelTest {
     }
 
     @Test
+    fun onlyTheFirstResultsOpenTheSheet() {
+        viewModel.pageLoading("https://example.com", tab = null, lensPage = false)
+
+        viewModel.resultsRead(emptyList())
+        viewModel.resultsRead(emptyList())
+
+        assertEquals(2, state.expand)
+    }
+
+    @Test
     fun failureStopsParsing() {
         viewModel.pageLoading("https://example.com", tab = null, lensPage = false)
 

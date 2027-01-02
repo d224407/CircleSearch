@@ -74,8 +74,8 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.objects.ObjectDetection
@@ -130,6 +130,7 @@ class SearchActivity : ComponentActivity() {
     private var awaiting = false
     private var verifying = false
     private var readJob: Job? = null
+    private var readUrl: String? = null
     private val activityScope = MainScope()
 
     override fun onCreate(state: Bundle?) {
@@ -196,7 +197,7 @@ class SearchActivity : ComponentActivity() {
         preview?.let { hit ->
             PreviewSheet(
                 hit = hit,
-                related = ui.results.orEmpty().filter { it.picture != null && it.url != hit.url },
+                related = ui.results.orEmpty().filter { it.image.isNotEmpty() && it.url != hit.url },
                 onSelect = { preview = it },
                 onOpen = { preview = null; this@SearchActivity.view(it.url) },
                 onSearch = { searchPreview(it) },
@@ -220,7 +221,6 @@ class SearchActivity : ComponentActivity() {
                     if (!idle) SearchField(screen, ui.thumbnail, Modifier.fillMaxWidth())
                     if (ui.pageUrl != null) Tabs(ui)
                     if (actions.isNotEmpty()) Actions()
-                    ui.translation?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
                     ui.failure?.let { ErrorRow(it) }
                     if (ui.loading || ui.parsing) ContainedLoadingIndicator()
                 }
@@ -230,10 +230,14 @@ class SearchActivity : ComponentActivity() {
                     key(webGeneration) { AndroidView({ web }, Modifier.fillMaxSize()) }
                     if (!ui.browsing) Surface(Modifier.fillMaxSize(), color = colors.surfaceContainerLow) {
                         ui.results?.let { list ->
-                            ResultList(list, Modifier.fillMaxSize()) { hit ->
-                                preview = hit.takeIf { it.picture != null }
-                                if (hit.picture == null) this@SearchActivity.view(hit.url)
-                            }
+                            ResultList(
+                                list, ui.answer, Modifier.fillMaxSize(),
+                                onOpen = { hit ->
+                                    preview = hit.takeIf { it.image.isNotEmpty() }
+                                    if (hit.image.isEmpty()) this@SearchActivity.view(hit.url)
+                                },
+                                onLink = { this@SearchActivity.view(it) }
+                            )
                         }
                     }
                 }
@@ -452,12 +456,17 @@ class SearchActivity : ComponentActivity() {
                 return true
             }
 
+            // Reading starts with the first paint instead of the last subresource
+            override fun onPageCommitVisible(view: WebView, url: String) {
+                if (awaiting && Uri.parse(url).path == "/search") read()
+            }
+
             override fun onPageFinished(view: WebView, url: String) {
                 debugLog("Page finished: $url, title=${view.title}")
                 val path = Uri.parse(url).path.orEmpty()
                 if (awaiting && path == "/search") {
-                    // A redirect finishes again and restarts the read
-                    read()
+                    // A redirect finishes with another address and restarts the read
+                    if (readUrl != url) read()
                 } else if (awaiting && path.startsWith("/sorry")) {
                     awaiting = false
                     readJob?.cancel()
@@ -495,6 +504,7 @@ class SearchActivity : ComponentActivity() {
         viewModel.pageLoading(url, tab, lensPage)
         if (tab == AI_MODE) return browse(url)
         awaiting = true
+        readUrl = null
         web.loadUrl(url)
         readJob = activityScope.launch {
             delay(20_000)
@@ -527,34 +537,55 @@ class SearchActivity : ComponentActivity() {
         if (ui.browsing) load(url) else browse(url)
     }
 
+    // Results are shown as soon as they are parsed, then completed
     private fun read() {
         val url = ui.pageUrl ?: return
+        readUrl = web.url
         readJob?.cancel()
         readJob = activityScope.launch {
-            // Accepted once two reads agree, as the page renders in steps
             var shown = emptyList<Hit>()
+            var same = 0
             var attempts = 0
-            while (attempts++ < 12) {
-                delay(400)
+            while (attempts++ < 48) {
                 val next = parseResults(evaluate(PARSE_SHOWN_SCRIPT))
-                val stable = next.isNotEmpty() && next.size == shown.size
+                same = if (next.isNotEmpty() && next.size == shown.size) same + 1 else 0
                 shown = next
-                if (stable) break
+                if (shown.isNotEmpty()) viewModel.resultsRead(shown.distinctBy { it.url })
+                if (same > 0 && (same > 3 || isTrue("document.readyState === 'complete'"))) break
+                delay(250)
             }
             // The served HTML of the settled page adds cards not drawn yet
             web.evaluateJavascript(fetchScript(web.url ?: url), null)
             var waits = 0
-            while (waits++ < 20 && !isTrue("window.done === true")) delay(250)
+            while (waits++ < 40 && !isTrue("window.done === true")) {
+                readAnswer()
+                delay(250)
+            }
             val served = parseResults(evaluate(PARSE_SCRIPT))
             val list = (shown + served)
                 .groupBy { Triple(it.title, it.source, it.price) }.values
-                .map { same -> same.firstOrNull { it.image.isNotEmpty() } ?: same.first() }
+                .map { group -> group.firstOrNull { it.image.isNotEmpty() } ?: group.first() }
                 .distinctBy { it.url }
             debugLog("Results: shown=${shown.size}, served=${served.size}, total=${list.size}, $url")
             awaiting = false
-            if (list.isEmpty()) viewModel.pageFailed(Failure("No matches found"))
-            else viewModel.resultsRead(withThumbnails(list))
+            if (list.isEmpty()) return@launch viewModel.pageFailed(Failure("No matches found"))
+            viewModel.resultsRead(list)
+            // The AI answer is streamed in after the page, so wait until it stops growing
+            var answer = ""
+            var polls = 0
+            while (polls++ < 20) {
+                val next = readAnswer()
+                if (next.isNotEmpty() && next == answer) break
+                answer = next
+                delay(500)
+            }
         }
+    }
+
+    private suspend fun readAnswer(): String {
+        val answer = parseText(evaluate(ANSWER_SCRIPT))
+        if (answer.isNotEmpty()) viewModel.answerRead(answer)
+        return answer
     }
 
     // Served HTML is what the parser reads; the shown page differs from it
@@ -588,7 +619,8 @@ class SearchActivity : ComponentActivity() {
 
     private suspend fun isTrue(script: String) = evaluate(script) == "true"
 
-    private suspend fun evaluate(script: String): String = suspendCoroutine { next ->
+    // Cancellable, so a replaced search cannot publish what it was reading
+    private suspend fun evaluate(script: String): String = suspendCancellableCoroutine { next ->
         web.evaluateJavascript(script) { next.resume(it) }
     }
 
@@ -708,12 +740,8 @@ class SearchActivity : ComponentActivity() {
         lastCrop = crop
         viewModel.imageSelected(crop.asImageBitmap())
         searchImage(crop, current)
+        // Text is picked on the screen itself, so the crop is only scanned for codes
         val image = InputImage.fromBitmap(crop, 0)
-        ocr.process(image).addOnSuccessListener { result ->
-            val text = result.text
-            if (current != session || text.isBlank()) return@addOnSuccessListener
-            addText(text)
-        }
         scanner.process(image).addOnSuccessListener { codes ->
             val code = codes.firstOrNull() ?: return@addOnSuccessListener
             val value = code.rawValue
@@ -784,11 +812,6 @@ class SearchActivity : ComponentActivity() {
 
     private fun addText(text: String) {
         add("Search") { lensUrl = null; input.setTextAndPlaceCursorAtEnd(text); submit() }
-        add("Translate") {
-            translateLines(listOf(Word(text, Rect(), 1)), settings.settings.value.target) { result ->
-                if (!isDestroyed) viewModel.textTranslated(result?.firstOrNull()?.text ?: "Translation unavailable")
-            }
-        }
         add("Copy") {
             getSystemService(ClipboardManager::class.java)
                 .setPrimaryClip(ClipData.newPlainText("text", text))

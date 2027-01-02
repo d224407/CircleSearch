@@ -13,7 +13,7 @@ class SearchViewModel : ViewModel() {
 
     fun pageLoading(url: String, tab: String?, lensPage: Boolean) = state.update {
         it.copy(
-            webShown = true, browsing = false, failure = null, results = null, translation = null,
+            webShown = true, browsing = false, failure = null, results = null, answer = "",
             parsing = true, pageUrl = url, tab = tab, lensPage = lensPage, expand = it.expand + 1
         )
     }
@@ -25,19 +25,20 @@ class SearchViewModel : ViewModel() {
     fun pageFailed(failure: Failure) = state.update { it.copy(parsing = false, failure = failure) }
 
     fun resultsRead(results: List<Hit>) = state.update {
-        it.copy(parsing = false, results = results, expand = it.expand + 1)
+        // Later, fuller lists must not reopen a sheet the user has lowered
+        it.copy(parsing = false, results = results, expand = if (it.results == null) it.expand + 1 else it.expand)
     }
 
     fun clearFailure() = state.update { it.copy(failure = null) }
 
     fun imageSelected(thumbnail: ImageBitmap?) = state.update {
-        it.copy(thumbnail = thumbnail, results = null, translation = null, pageUrl = null, parsing = false)
+        it.copy(thumbnail = thumbnail, results = null, answer = "", pageUrl = null, parsing = false)
     }
 
     fun textSelected() = state.update {
         it.copy(
             loading = false, browsing = false, parsing = false, pageUrl = null,
-            translation = null, thumbnail = null, results = null, failure = null
+            thumbnail = null, results = null, answer = "", failure = null
         )
     }
 
@@ -47,7 +48,7 @@ class SearchViewModel : ViewModel() {
         it.copy(loading = false, failure = failure ?: it.failure)
     }
 
-    fun textTranslated(text: String) = state.update { it.copy(translation = text) }
+    fun answerRead(answer: String) = state.update { it.copy(answer = answer) }
 
     fun translationAvailable(available: Boolean) = state.update { it.copy(canTranslate = available) }
 

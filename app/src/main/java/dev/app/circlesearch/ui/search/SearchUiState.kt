@@ -22,6 +22,6 @@ data class SearchUiState(
     val pageUrl: String? = null,
     val browsing: Boolean = false,
     val parsing: Boolean = false,
-    val translation: String? = null,
+    val answer: String = "",
     val thumbnail: ImageBitmap? = null
 )

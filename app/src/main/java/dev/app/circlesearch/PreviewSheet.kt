@@ -71,9 +71,11 @@ fun PreviewSheet(
     // A new grid per hit starts at the top
     key(hit.url) {
         // The thumbnail shows until the original arrives, and stays if it cannot
-        val image by produceState(hit.picture) {
-            value = withContext(Dispatchers.IO) { originalImage(hit.full) } ?: hit.picture
+        val thumbnail = rememberPicture(hit.image)
+        val original by produceState<ImageBitmap?>(null) {
+            value = withContext(Dispatchers.IO) { originalImage(hit.full) }
         }
+        val image = original ?: thumbnail
         LazyVerticalStaggeredGrid(
             columns = StaggeredGridCells.Fixed(2),
             modifier = Modifier.fillMaxSize(),
@@ -87,7 +89,7 @@ fun PreviewSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        hit.favicon?.let { Image(it, null, Modifier.size(32.dp).clip(CircleShape)) }
+                        rememberPicture(hit.icon)?.let { Image(it, null, Modifier.size(32.dp).clip(CircleShape)) }
                         Column(Modifier.weight(1f)) {
                             val host = Uri.parse(hit.url).host.orEmpty()
                             Text(hit.source.ifEmpty { host }, maxLines = 1, style = MaterialTheme.typography.titleSmall)
@@ -115,6 +117,7 @@ fun PreviewSheet(
                             Text(hit.title, style = MaterialTheme.typography.titleLarge)
                             if (hit.price.isNotEmpty()) Text(hit.price, style = MaterialTheme.typography.titleMedium)
                             if (hit.meta.isNotEmpty()) Text(hit.meta, style = MaterialTheme.typography.bodyMedium)
+                            if (hit.extra.isNotEmpty()) Text(hit.extra, style = MaterialTheme.typography.bodyMedium)
                             if (hit.about.isNotEmpty()) Text(hit.about, style = MaterialTheme.typography.bodyMedium)
                             if (hit.size.isNotEmpty()) Text(
                                 stringResource(R.string.image_size, hit.size),
@@ -139,23 +142,23 @@ fun PreviewSheet(
                 }
             }
             items(related, key = { it.url }) { other ->
-                other.picture?.let {
-                    Column(
-                        Modifier.clickable { onSelect(other) },
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                val picture = rememberPicture(other.image)
+                Column(
+                    Modifier.clickable { onSelect(other) },
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    val ratio = picture?.let { (it.width.toFloat() / it.height).coerceIn(0.6f, 1.8f) } ?: 1f
+                    Box(
+                        Modifier.fillMaxWidth().aspectRatio(ratio).clip(MaterialTheme.shapes.large)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                     ) {
-                        val ratio = (it.width.toFloat() / it.height).coerceIn(0.6f, 1.8f)
-                        Image(
-                            it, null,
-                            Modifier.fillMaxWidth().aspectRatio(ratio).clip(MaterialTheme.shapes.large),
-                            contentScale = ContentScale.Crop
-                        )
-                        Text(other.source, maxLines = 1, style = MaterialTheme.typography.labelMedium)
-                        Text(
-                            other.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodySmall
-                        )
+                        picture?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                     }
+                    Text(other.source, maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        other.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
             }
         }

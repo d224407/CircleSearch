@@ -11,10 +11,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Options to keep the window and use full-height results
 - Unit tests for the settings repository and view models
 - Baseline Profile for the app's own code
+- AI Overview, web results, site icons, addresses, ratings, labels and sitelinks in results
 
 ### Changed
 
 - Image preview laid out like the Lens viewer
+- Results appear as soon as they are parsed and images load on demand
+- Circled images no longer repeat text actions; the Translate text button is gone
 - Dependency versions moved to a Gradle version catalog
 - Settings are read and written through a repository and a view model
 - Lens requests run in coroutines through a repository
@@ -24,5 +27,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Site names and icons missing from result cards
 - Crashes on renderer loss and straight-line selections
 - Capture failures, rotation and activity recreation
